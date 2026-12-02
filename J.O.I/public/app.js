@@ -101,6 +101,7 @@
     adminSelectedTable: 'tblEmployees',
     registrarEditSection: null,
     registrarTransferLoad: null,
+    paymentReceiptPreviewUrl: null,
     intakeDraft: loadDraft()
   };
 
@@ -157,6 +158,156 @@
   function formatPHP(val) {
     const num = Number(val || 0);
     return 'PHP ' + num.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function registrationFormDocument(data) {
+    const student = data.student || {};
+    const semester = String(student.strSemester || '');
+    const schoolYear = semester.match(/\bAY\s+(.+)$/i)?.[1] || semester || '—';
+    const term = semester.replace(/\s+AY\s+.+$/i, '').trim() || '—';
+    const studentName = [
+      student.strFirstName,
+      student.strMiddleName,
+      student.strLastName
+    ].filter(Boolean).join(' ');
+    const subjects = Array.isArray(data.subjects) ? data.subjects : [];
+    const sectionNames = [...new Set(subjects.map((subject) => subject.strSectionName).filter(Boolean))];
+    const totals = subjects.reduce((acc, subject) => ({
+      lecture: acc.lecture + Number(subject.intLectureUnits || 0),
+      lab: acc.lab + Number(subject.intLabUnits || 0),
+      credited: acc.credited + Number(subject.intUnits || 0),
+      tuition: acc.tuition + Number(subject.intTuitionUnits || 0)
+    }), { lecture: 0, lab: 0, credited: 0, tuition: 0 });
+    const safe = (value) => escapeHtml(value || '—');
+    const title = data.formType === 'official-registration'
+      ? 'Official Registration Form'
+      : 'Pre-Registration Form';
+
+    return `<!doctype html>
+      <html lang="en">
+      <head>
+        <meta charset="UTF-8" />
+        <title>${title}</title>
+        <style>
+          @page { size: landscape; margin: 7mm; }
+          * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+          body { margin: 0; color: #172033; font: 9pt Arial, sans-serif; }
+          .announcement { text-align: center; margin-bottom: 8px; font-size: 8pt; }
+          .announcement strong { display: block; text-decoration: underline; font-size: 9pt; }
+          .title { display: flex; justify-content: space-between; align-items: end; border-bottom: 1px solid #6b7280; padding-bottom: 5px; margin-bottom: 7px; }
+          h1 { margin: 0; color: #082046; font-size: 15pt; text-transform: uppercase; }
+          .school-name { font-weight: 700; font-size: 9pt; }
+          .student-info { display: grid; grid-template-columns: 1.7fr 1fr; gap: 2px 18px; margin-bottom: 8px; font-size: 8pt; }
+          .field { display: grid; grid-template-columns: 82px 1fr; border-bottom: 1px solid #d1d5db; padding: 2px 3px; }
+          .field strong { font-weight: 700; }
+          table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+          .subjects { font-size: 7pt; }
+          th { color: #fff; background: #ad1f2d; font-weight: 700; text-align: center; padding: 4px 3px; border: 1px solid #ad1f2d; }
+          td { padding: 3px; border: 1px solid #d94d58; vertical-align: middle; overflow-wrap: anywhere; }
+          .subjects td:nth-child(1), .subjects td:nth-child(6), .subjects td:nth-child(7), .subjects td:nth-child(8), .subjects td:nth-child(9) { text-align: center; }
+          .subjects td:nth-child(11) { white-space: pre-line; }
+          .total-row { font-weight: 700; background: #f3f4f6; }
+          .empty-row { text-align: center; padding: 12px; color: #475569; }
+          .finance-title { margin: 7px 0 3px; color: #082046; font-size: 9pt; text-transform: uppercase; }
+          .financial-template { display: block; width: 100%; height: auto; }
+          @media screen {
+            body { max-width: 1200px; margin: 20px auto; padding: 16px; }
+          }
+        </style>
+      </head>
+      <body>
+        <div class="announcement">
+          <strong>Announcement:</strong>
+          Accounts/Balance reflected in the system are subject for correction or adjustment at the STUDENTS ACCOUNT SECTION.
+        </div>
+        <div class="title">
+          <div class="school-name">JEWEL OF INTELLECT ACADEMY</div>
+          <h1>${title}</h1>
+        </div>
+        <div class="student-info">
+          <div class="field"><strong>Student Name</strong><span>${safe(studentName)}</span></div>
+          <div class="field"><strong>Student No.</strong><span>${safe(student.strStudentNo)}</span></div>
+          <div class="field"><strong>Program</strong><span>${safe(data.course?.strCourseDescription || data.course?.strCourseCode)}</span></div>
+          <div class="field"><strong>Year Level</strong><span>${safe(student.intYearLevel ? `Year ${student.intYearLevel}` : '')}</span></div>
+          <div class="field"><strong>Status</strong><span>${safe(student.strEnrollmentStatus)}</span></div>
+          <div class="field"><strong>Section</strong><span>${safe(sectionNames.join(', '))}</span></div>
+          <div class="field"><strong>School Year</strong><span>${safe(schoolYear)}</span></div>
+          <div class="field"><strong>Term</strong><span>${safe(term)}</span></div>
+        </div>
+        <table class="subjects">
+          <colgroup>
+            <col style="width:2%"><col style="width:8%"><col style="width:18%"><col style="width:7%">
+            <col style="width:8%"><col style="width:4%"><col style="width:4%"><col style="width:7%">
+            <col style="width:7%"><col style="width:13%"><col style="width:22%">
+          </colgroup>
+          <thead>
+            <tr>
+              <th>#</th><th>Subject Code</th><th>Description</th><th>Prerequisite</th><th>Section</th>
+              <th>Lec</th><th>Lab</th><th>Credited Units</th><th>Tuition Units</th><th>Professor</th><th>Schedule</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${subjects.length ? subjects.map((subject, index) => `
+              <tr>
+                <td>${index + 1}</td>
+                <td>${safe(subject.strSubjectCode)}</td>
+                <td>${safe(subject.strSubjectTitle)}</td>
+                <td>${safe(subject.strPrerequisiteCode)}</td>
+                <td>${safe(subject.strSectionName)}</td>
+                <td>${Number(subject.intLectureUnits || 0)}</td>
+                <td>${Number(subject.intLabUnits || 0)}</td>
+                <td>${Number(subject.intUnits || 0)}</td>
+                <td>${Number(subject.intTuitionUnits || 0)}</td>
+                <td>${safe(subject.strProfessorName)}</td>
+                <td>${safe(subject.strSchedule)}</td>
+              </tr>
+            `).join('') : '<tr><td class="empty-row" colspan="11">No subject loads are recorded for this term.</td></tr>'}
+            <tr class="total-row">
+              <td colspan="5">TOTAL</td><td>${totals.lecture}</td><td>${totals.lab}</td>
+              <td>${totals.credited}</td><td>${totals.tuition}</td><td colspan="2"></td>
+            </tr>
+          </tbody>
+        </table>
+        <h2 class="finance-title">Tuition Breakdown &amp; Payment Trail</h2>
+        <img class="financial-template" src="${safe(data.financialTemplateDataUrl)}" alt="Static tuition breakdown, installment schedule, discounts, and payment trail" />
+      </body>
+      </html>`;
+  }
+
+  async function printRegistrationForm(studentId, formType) {
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) {
+      showToast('Allow pop-ups to open the registration form for printing.', 'error');
+      return;
+    }
+
+    try {
+      const data = await apiFetch(
+        `/api/registration-form?studentId=${encodeURIComponent(studentId)}&type=${encodeURIComponent(formType)}`
+      );
+      printWindow.document.open();
+      printWindow.document.write(registrationFormDocument(data));
+      printWindow.document.close();
+      const image = printWindow.document.querySelector('.financial-template');
+      const startPrint = () => printWindow.setTimeout(() => {
+        printWindow.focus();
+        printWindow.print();
+      }, 150);
+      const failToPrint = () => {
+        printWindow.close();
+        showToast('The static financial assessment template could not be loaded.', 'error');
+      };
+      if (image.complete) {
+        if (image.naturalWidth > 0) startPrint();
+        else failToPrint();
+      } else {
+        image.addEventListener('load', startPrint, { once: true });
+        image.addEventListener('error', failToPrint, { once: true });
+      }
+    } catch (err) {
+      printWindow.close();
+      showToast(err.message, 'error');
+    }
   }
 
   // Deterministic SVG QR Code Generator for FR-007
@@ -656,11 +807,32 @@
             <select onchange="window.JOIApp.updateDraftRoot('courseId', Number(this.value))">
               ${(function () {
                 const courses = (state.publicCourses && state.publicCourses.length > 0) ? state.publicCourses : (window.JOI_FALLBACK_COURSES || []);
-                return courses.map((c) => {
-                  const id = c.lngCourseID !== undefined ? c.lngCourseID : c[0];
-                  const code = c.strCourseCode !== undefined ? c.strCourseCode : c[1];
-                  const desc = c.strCourseDescription !== undefined ? c.strCourseDescription : c[2];
-                  return `<option value="${id}" ${Number(d.courseId) === Number(id) ? 'selected' : ''}>${escapeHtml(code)} — ${escapeHtml(desc)}</option>`;
+                const allowedCodes = [
+                  'BSCOE', 'BSCS', 'BSIT', 'BSIE', 'BSARCH',
+                  'BSBA-FM', 'BSA', 'BSBA-MM', 'BSHM',
+                  'BSN', 'BSMT', 'BSPHARM', 'BSPSYCH',
+                  'BSCRIM', 'AB-COMM'
+                ];
+                const groupedCourses = [
+                  ['Tech & Engineering', ['BSCOE', 'BSCS', 'BSIT', 'BSIE', 'BSARCH']],
+                  ['Business & Management', ['BSBA-FM', 'BSA', 'BSBA-MM', 'BSHM']],
+                  ['Allied Health & Sciences', ['BSN', 'BSMT', 'BSPHARM', 'BSPSYCH']],
+                  ['Arts, Public Safety & Education', ['BSCRIM', 'AB-COMM']]
+                ];
+                const byCode = new Map(
+                  courses
+                    .filter((c) => allowedCodes.includes(c.strCourseCode))
+                    .map((c) => [c.strCourseCode, c])
+                );
+                return groupedCourses.map(([groupName, codes]) => {
+                  const options = codes.map((code) => {
+                    const c = byCode.get(code);
+                    if (!c) return '';
+                    const id = c.lngCourseID !== undefined ? c.lngCourseID : c[0];
+                    const desc = c.strCourseDescription !== undefined ? c.strCourseDescription : c[2];
+                    return `<option value="${id}" ${Number(d.courseId) === Number(id) ? 'selected' : ''}>${escapeHtml(code)} — ${escapeHtml(desc)}</option>`;
+                  }).join('');
+                  return options ? `<optgroup label="${escapeHtml(groupName)}">${options}</optgroup>` : '';
                 }).join('');
               })()}
             </select>
@@ -1016,8 +1188,11 @@
         <div class="panel-card">
           <div class="panel-header">
             <h3>Official Class Schedule, Room &amp; Professor Assignment ${escapeHtml(stu.strSemester)}</h3>
-            <div style="display:flex;gap:8px;">
-              <button class="btn btn-outline btn-sm" onclick="window.print()">Print Pre-Registration / Assessment Form</button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-outline btn-sm" onclick="window.JOIApp.printRegistrationForm(${stu.lngStudentID}, 'pre-registration')">Print Pre-Registration Form</button>
+              ${Number(stu.ysnDeanPreRegReleased) === 1
+                ? `<button class="btn btn-primary btn-sm" onclick="window.JOIApp.printRegistrationForm(${stu.lngStudentID}, 'official-registration')">Print Official Registration Form</button>`
+                : ''}
               <button class="btn btn-primary btn-sm" onclick="window.JOIApp.setStudentTab('courses')">Modify Subject Load</button>
             </div>
           </div>
@@ -1167,9 +1342,16 @@
         </div>
       `;
     } else if (state.studentTab === 'payments') {
-      const refPreview = `JOI-QR-2026-${10000 + stu.lngStudentID * 337}`;
-      const amountToPay = assess.balance > 0 ? assess.balance : assess.grossAssessment;
-      const qrPayload = `JOI-ACADEMY|STU:${stu.strStudentNo}|AMT:${amountToPay.toFixed(2)}|REF:${refPreview}`;
+      const latestPayment = b.payments.find((payment) => payment.strReceiptStoragePath) || null;
+      const latestPaymentStatus = latestPayment?.strStatus === 'Pending Verification'
+        ? 'For Approval'
+        : latestPayment?.strStatus;
+      const selectedPaymentMethod = latestPayment?.strPaymentMethod === 'QR Ph Dynamic (All Banks / InstaPay)'
+        ? 'QR Ph Dynamic (All Banks / InstaPay)'
+        : 'QR Ph Dynamic (GCash)';
+      const selectedQrImage = selectedPaymentMethod === 'QR Ph Dynamic (All Banks / InstaPay)'
+        ? '/assets/onlinepayment-all-banks.png'
+        : '/assets/onlinepayment.jpg';
 
       tabContent = `
         <div class="panel-card">
@@ -1180,17 +1362,38 @@
             </span>
           </div>
           <div class="panel-body">
+            ${latestPayment ? `
+              <div style="background:#fff8e6;border:1px solid #facc15;border-radius:10px;padding:14px;margin-bottom:18px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px;">
+                  <strong>Latest Payment Submission</strong>
+                  <span class="badge ${latestPayment.strStatus === 'Paid / Verified' ? 'badge-success' : (latestPayment.strStatus === 'Failed / Rejected' ? 'badge-danger' : 'badge-warning')}">
+                    ${escapeHtml(latestPaymentStatus)}
+                  </span>
+                </div>
+                ${latestPayment.strStatus === 'Pending Verification'
+                  ? '<p style="margin:0 0 12px;color:#854d0e;">Your receipt is awaiting Finance review.</p>'
+                  : ''}
+                <div class="form-grid">
+                  <div><strong>Amount Paid</strong><br />${formatPHP(latestPayment.curAmount)}</div>
+                  <div><strong>Payment Method</strong><br />${escapeHtml(latestPayment.strPaymentMethod)}</div>
+                  <div><strong>Date Submitted</strong><br />${escapeHtml(latestPayment.dteCreated ? new Date(latestPayment.dteCreated).toLocaleString() : 'Not available')}</div>
+                  <div>
+                    <strong>Uploaded Receipt</strong><br />
+                    ${latestPayment.strReceiptUrl
+                      ? `<a href="${escapeHtml(latestPayment.strReceiptUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(latestPayment.strReceiptFileName || 'View receipt')}</a><br /><img src="${escapeHtml(latestPayment.strReceiptUrl)}" alt="Submitted payment receipt" style="width:120px;max-height:120px;object-fit:contain;margin-top:6px;border:1px solid #cbd5e1;border-radius:6px;" />`
+                      : escapeHtml(latestPayment.strReceiptFileName || 'No receipt attached')}
+                  </div>
+                </div>
+              </div>
+            ` : ''}
             <div class="qr-payment-grid">
               <div class="qr-card">
                 <div style="font-weight:700;font-size:13px;color:var(--joi-navy-dark);margin-bottom:8px;">
                   JOI ACADEMY DYNAMIC QR PH
                 </div>
-                <img src="assets/onlinepayment.jpg" alt="JOI Academy QR Code" style="width: 190px; height: 190px; object-fit: contain; border-radius: 12px; display: block; margin: 0 auto;" />
-                <div style="font-size:11px;color:#475569;margin-top:8px;word-break:break-all;">
-                  <code>${escapeHtml(qrPayload)}</code>
-                </div>
+                <img id="qr-payment-image" src="${selectedQrImage}" alt="${escapeHtml(selectedPaymentMethod)} payment QR code" style="width: 190px; height: 190px; object-fit: contain; border-radius: 12px; display: block; margin: 0 auto;" />
                 <div style="margin-top:10px;">
-                  <span class="badge badge-navy">GCash &bull; Maya &bull; InstaPay</span>
+                  <span id="qr-payment-channel-label" class="badge badge-navy">${escapeHtml(selectedPaymentMethod)}</span>
                 </div>
               </div>
 
@@ -1229,20 +1432,24 @@
                   <h4 style="font-size:13.5px;margin-bottom:10px;color:var(--joi-navy-dark);">Submit QR Payment Transaction Receipt</h4>
                   <div class="form-grid">
                     <div class="form-field">
-                      <label>Amount Paid (PHP)</label>
-                      <input id="qr-pay-amount" type="number" step="0.01" value="${amountToPay}" />
+                      <label for="qr-pay-amount">Amount Paid (PHP)</label>
+                      <input id="qr-pay-amount" type="text" inputmode="decimal" placeholder="Enter amount paid" oninput="window.JOIApp.sanitizePaymentAmount(this)" />
                     </div>
                     <div class="form-field">
-                      <label>QR Payment Channel</label>
-                      <select id="qr-pay-method">
-                        <option value="QR Ph Dynamic (GCash)">QR Ph Dynamic (GCash)</option>
-                        <option value="QR Ph Dynamic (Maya)">QR Ph Dynamic (Maya)</option>
-                        <option value="QR Ph Dynamic (BPI / InstaPay)">QR Ph Dynamic (BPI / InstaPay)</option>
+                      <label>Payment Method</label>
+                      <select id="qr-pay-method" onchange="window.JOIApp.updatePaymentQR(this.value)">
+                        <option value="QR Ph Dynamic (GCash)" ${selectedPaymentMethod === 'QR Ph Dynamic (GCash)' ? 'selected' : ''}>QR Ph Dynamic (GCash)</option>
+                        <option value="QR Ph Dynamic (All Banks / InstaPay)" ${selectedPaymentMethod === 'QR Ph Dynamic (All Banks / InstaPay)' ? 'selected' : ''}>QR Ph Dynamic (All Banks / InstaPay)</option>
                       </select>
                     </div>
                     <div class="form-field">
-                      <label>Upload Digital Receipt Screenshot</label>
-                      <input id="qr-pay-receipt" type="text" value="QR_Receipt_${stu.strStudentNo}.png" />
+                      <label for="qr-pay-receipt">Upload Receipt Image</label>
+                      <input id="qr-pay-receipt" type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" onchange="window.JOIApp.previewStudentReceipt(this)" />
+                      <small>PNG, JPG, or WebP; maximum 3 MB.</small>
+                      <div id="qr-pay-receipt-preview" style="display:none;align-items:center;gap:10px;margin-top:8px;">
+                        <img id="qr-pay-receipt-preview-image" alt="Receipt preview" style="width:72px;height:72px;object-fit:cover;border:1px solid #cbd5e1;border-radius:6px;" />
+                        <span id="qr-pay-receipt-file-name" style="font-size:12px;overflow-wrap:anywhere;"></span>
+                      </div>
                     </div>
                   </div>
                   <button class="btn btn-primary" onclick="window.JOIApp.submitStudentQRPayment()">
@@ -1277,10 +1484,12 @@
                       <td><code>${escapeHtml(p.strReferenceNo)}</code></td>
                       <td>${escapeHtml(p.strPaymentMethod)}</td>
                       <td><strong>${formatPHP(p.curAmount)}</strong></td>
-                      <td>${escapeHtml(p.strReceiptFileName)}</td>
+                      <td>${p.strReceiptUrl
+                        ? `<a href="${escapeHtml(p.strReceiptUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(p.strReceiptFileName)}</a>`
+                        : escapeHtml(p.strReceiptFileName)}</td>
                       <td>
                         <span class="badge ${p.strStatus.includes('Paid') ? 'badge-success' : (p.strStatus.includes('Pending') ? 'badge-warning' : 'badge-danger')}">
-                          ${escapeHtml(p.strStatus)}
+                          ${escapeHtml(p.strStatus === 'Pending Verification' ? 'For Approval' : p.strStatus)}
                         </span>
                       </td>
                       <td>${escapeHtml(p.strVerifierName || 'Pending Finance Review')} &mdash; ${escapeHtml(p.strRemarks)}</td>
@@ -1831,6 +2040,23 @@
       const transferLoad = state.registrarTransferLoad;
 
       content = `
+        ${u.role === 'REGISTRAR' ? `
+          <div class="panel-card">
+            <div class="panel-header">
+              <h3>Print Student Registration Forms</h3>
+            </div>
+            <div class="panel-body" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <select id="registration-print-student" style="min-width:280px;padding:8px;border:1px solid #cbd5e1;border-radius:6px;">
+                ${ov.students.map((s) => `
+                  <option value="${s.lngStudentID}">${escapeHtml(s.strStudentNo)} &mdash; ${escapeHtml(s.strLastName)}, ${escapeHtml(s.strFirstName)}</option>
+                `).join('')}
+              </select>
+              <button class="btn btn-outline btn-sm" ${ov.students.length ? '' : 'disabled'} onclick="window.JOIApp.printSelectedRegistrationForm('pre-registration')">Print Pre-Registration Form</button>
+              <button class="btn btn-primary btn-sm" ${ov.students.length ? '' : 'disabled'} onclick="window.JOIApp.printSelectedRegistrationForm('official-registration')">Print Official Registration Form</button>
+            </div>
+          </div>
+        ` : ''}
+
         <div class="panel-card">
           <div class="panel-header">
             <h3>Place Student into Subject / Block</h3>
@@ -2026,7 +2252,9 @@
                       <td><strong>${escapeHtml(p.strFirstName)} ${escapeHtml(p.strLastName)}</strong><br/><small>${escapeHtml(p.strStudentNo)}</small></td>
                       <td>${escapeHtml(p.strPaymentMethod.replace(/\s*\([^)]*\)/g, ''))}</td>
                       <td><strong>${formatPHP(p.curAmount)}</strong></td>
-                      <td><code>${escapeHtml(p.strReceiptFileName)}</code></td>
+                      <td>${p.strReceiptUrl
+                        ? `<a href="${escapeHtml(p.strReceiptUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(p.strReceiptFileName)}</a>`
+                        : `<code>${escapeHtml(p.strReceiptFileName)}</code>`}</td>
                       <td>
                         <span class="badge ${p.strStatus === 'Paid / Verified' ? 'badge-success' : (p.strStatus.includes('Pending') ? 'badge-warning' : 'badge-danger')}">
                           ${escapeHtml(p.strStatus)}
@@ -2118,13 +2346,6 @@
       `;
     } else if (state.staffTab === 'faculty-grades') {
       content = `
-        <div class="alert-banner alert-info">
-          <div>
-            <strong>Faculty Instructional Dashboard:</strong>
-            View your assigned teaching sections (<code>lngFacultyEmpID = ${escapeHtml(u.empId)}</code>), verify enrolled students, and encode grades or INC marks.
-          </div>
-        </div>
-
         <div class="panel-card">
           <div class="panel-header">
             <h3>My Assigned Sections &amp; Teaching Schedules</h3>
@@ -2182,11 +2403,12 @@
                     <th>Enrollment Verification</th>
                     <th>Current Grade</th>
                     <th>Encode Grade / INC</th>
+                    ${u.role === 'FACULTY' ? '<th>Registration Forms</th>' : ''}
                   </tr>
                 </thead>
                 <tbody>
                   ${ov.subjectLoads.length === 0 ? `
-                    <tr><td colspan="6" style="text-align:center;color:#64748b;padding:20px;">No enrolled students in your assigned sections yet.</td></tr>
+                    <tr><td colspan="${u.role === 'FACULTY' ? 7 : 6}" style="text-align:center;color:#64748b;padding:20px;">No enrolled students in your assigned sections yet.</td></tr>
                   ` : ov.subjectLoads.map((l) => `
                     <tr>
                       <td><strong>${escapeHtml(l.strSubjectCode)}</strong> ${escapeHtml(l.strSectionName)}</td>
@@ -2212,6 +2434,12 @@
                           <button class="btn btn-primary btn-sm" onclick="window.JOIApp.facultySaveGrade(${l.lngLoadID})">Save Grade</button>
                         </div>
                       </td>
+                      ${u.role === 'FACULTY' ? `<td>
+                        <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                          <button class="btn btn-outline btn-sm" onclick="window.JOIApp.printRegistrationForm(${l.lngStudentID}, 'pre-registration')">Pre-Reg</button>
+                          <button class="btn btn-primary btn-sm" onclick="window.JOIApp.printRegistrationForm(${l.lngStudentID}, 'official-registration')">Official</button>
+                        </div>
+                      </td>` : ''}
                     </tr>
                   `).join('')}
                 </tbody>
@@ -2470,6 +2698,7 @@
   function render() {
     const root = document.getElementById('app-root');
     if (!root) return;
+    clearPaymentReceiptPreview();
 
     if (state.view === 'landing') {
       root.innerHTML = renderLandingView();
@@ -2530,6 +2759,15 @@
       state.studentBundle = null;
       navigate('landing');
       showToast('You have been signed out safely.');
+    },
+    printRegistrationForm,
+    printSelectedRegistrationForm(formType) {
+      const studentId = document.getElementById('registration-print-student')?.value;
+      if (!studentId) {
+        showToast('Select a student before printing a registration form.', 'error');
+        return;
+      }
+      printRegistrationForm(studentId, formType);
     },
 
     // Wizard actions
@@ -2635,15 +2873,34 @@
     async submitStudentQRPayment() {
       try {
         const amount = document.getElementById('qr-pay-amount').value;
+        if (!Number.isFinite(Number(amount)) || Number(amount) <= 0) {
+          throw new Error('Enter a positive amount paid.');
+        }
         const paymentMethod = document.getElementById('qr-pay-method').value;
-        const receiptFileName = document.getElementById('qr-pay-receipt').value;
+        const receiptFile = document.getElementById('qr-pay-receipt').files[0];
+        if (!receiptFile) throw new Error('Choose a receipt image before submitting.');
+        const receiptDataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.addEventListener('load', () => {
+            if (typeof reader.result !== 'string') {
+              reject(new Error('Could not read the selected receipt image.'));
+              return;
+            }
+            resolve(reader.result);
+          });
+          reader.addEventListener('error', () => {
+            reject(reader.error || new Error('Could not read the selected receipt image.'));
+          });
+          reader.readAsDataURL(receiptFile);
+        });
         const res = await apiFetch('/api/student/submit-qr-payment', {
           method: 'POST',
           body: JSON.stringify({
             studentId: state.currentUser.studentId,
             amount,
             paymentMethod,
-            receiptFileName
+            receiptFileName: receiptFile.name,
+            receiptDataUrl
           })
         });
         state.studentBundle = res.bundle;
@@ -2652,6 +2909,52 @@
       } catch (err) {
         showToast(err.message, 'error');
       }
+    },
+    sanitizePaymentAmount(input) {
+      if (input.value.includes('-')) {
+        input.value = '';
+        return;
+      }
+      const sanitized = input.value.replace(/[^\d.]/g, '');
+      const decimalPoint = sanitized.indexOf('.');
+      input.value = decimalPoint < 0
+        ? sanitized
+        : `${sanitized.slice(0, decimalPoint + 1)}${sanitized.slice(decimalPoint + 1).replace(/\./g, '')}`;
+    },
+    previewStudentReceipt(input) {
+      const file = input.files?.[0];
+      if (!file) return;
+      const allowedTypes = ['image/png', 'image/jpeg', 'image/webp'];
+      if (!allowedTypes.includes(file.type)) {
+        input.value = '';
+        clearPaymentReceiptPreview();
+        showToast('Choose a PNG, JPG, or WebP receipt image.', 'error');
+        return;
+      }
+      if (file.size > 3 * 1024 * 1024) {
+        input.value = '';
+        clearPaymentReceiptPreview();
+        showToast('Receipt image must be smaller than 3 MB.', 'error');
+        return;
+      }
+      if (state.paymentReceiptPreviewUrl) URL.revokeObjectURL(state.paymentReceiptPreviewUrl);
+      state.paymentReceiptPreviewUrl = URL.createObjectURL(file);
+      const preview = document.getElementById('qr-pay-receipt-preview');
+      const image = document.getElementById('qr-pay-receipt-preview-image');
+      const fileName = document.getElementById('qr-pay-receipt-file-name');
+      if (!preview || !image || !fileName) return;
+      image.src = state.paymentReceiptPreviewUrl;
+      fileName.textContent = file.name;
+      preview.style.display = 'flex';
+    },
+    updatePaymentQR(paymentMethod) {
+      const isAllBanks = paymentMethod === 'QR Ph Dynamic (All Banks / InstaPay)';
+      const image = document.getElementById('qr-payment-image');
+      const label = document.getElementById('qr-payment-channel-label');
+      if (!image || !label) return;
+      image.src = isAllBanks ? '/assets/onlinepayment-all-banks.png' : '/assets/onlinepayment.jpg';
+      image.alt = `${paymentMethod} payment QR code`;
+      label.textContent = paymentMethod;
     },
     async uploadStudentDocument() {
       try {
@@ -2967,6 +3270,19 @@
       }
     }
   };
+
+  function clearPaymentReceiptPreview() {
+    if (state.paymentReceiptPreviewUrl) {
+      URL.revokeObjectURL(state.paymentReceiptPreviewUrl);
+      state.paymentReceiptPreviewUrl = null;
+    }
+    const preview = document.getElementById('qr-pay-receipt-preview');
+    const image = document.getElementById('qr-pay-receipt-preview-image');
+    const fileName = document.getElementById('qr-pay-receipt-file-name');
+    if (preview) preview.style.display = 'none';
+    if (image) image.removeAttribute('src');
+    if (fileName) fileName.textContent = '';
+  }
 
   // Initialize portal on DOM load
   document.addEventListener('DOMContentLoaded', () => {

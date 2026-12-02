@@ -12,6 +12,20 @@ const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const SITE_URL = process.env.SITE_URL || `http://localhost:${PORT}`;
+const PAYMENT_RECEIPT_BUCKET = 'joi-payment-receipts';
+const REGISTRATION_FINANCIAL_TEMPLATE_PATH = path.join(__dirname, 'registration-financial-template.png');
+const MAX_PAYMENT_RECEIPT_BYTES = 3 * 1024 * 1024;
+const PAYMENT_METHODS = new Set([
+  'QR Ph Dynamic (GCash)',
+  'QR Ph Dynamic (All Banks / InstaPay)'
+]);
+const APPLICANT_COURSE_CODES = [
+  'BSCOE', 'BSCS', 'BSIT', 'BSIE', 'BSARCH',
+  'BSBA-FM', 'BSA', 'BSBA-MM', 'BSHM',
+  'BSN', 'BSMT', 'BSPHARM', 'BSPSYCH',
+  'BSCRIM', 'AB-COMM'
+];
+const APPLICANT_COURSE_CODE_SET = new Set(APPLICANT_COURSE_CODES);
 
 if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY || !SUPABASE_SERVICE_ROLE_KEY) {
   throw new Error(
@@ -51,6 +65,32 @@ function sendJson(res, status, data) {
     'Cache-Control': 'no-store'
   });
   res.end(JSON.stringify(data));
+}
+
+function decodePaymentReceipt(dataUrl, fileName) {
+  const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(String(dataUrl || ''));
+  if (!match) {
+    throw new HttpError(400, 'Attach a PNG, JPG, or WebP receipt image.');
+  }
+
+  const [, contentType, encoded] = match;
+  const buffer = Buffer.from(encoded, 'base64');
+  if (!buffer.length || buffer.length > MAX_PAYMENT_RECEIPT_BYTES) {
+    throw new HttpError(400, 'Receipt image must be smaller than 3 MB.');
+  }
+
+  const isPng = contentType === 'image/png' && buffer.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'));
+  const isJpeg = contentType === 'image/jpeg' && buffer.subarray(0, 3).equals(Buffer.from('ffd8ff', 'hex'));
+  const isWebp = contentType === 'image/webp'
+    && buffer.toString('ascii', 0, 4) === 'RIFF'
+    && buffer.toString('ascii', 8, 12) === 'WEBP';
+  if (!isPng && !isJpeg && !isWebp) {
+    throw new HttpError(400, 'The uploaded file does not match its image type.');
+  }
+
+  const safeFileName = path.basename(String(fileName || 'receipt').replace(/\\/g, '/'))
+    .replace(/[^a-zA-Z0-9._-]/g, '_') || 'receipt';
+  return { buffer, contentType, safeFileName };
 }
 
 function parseBody(req) {
@@ -107,6 +147,36 @@ async function updateOne(table, idColumn, id, patch) {
   return query(
     supabase.from(table).update(patch).eq(idColumn, id).select('*').maybeSingle()
   );
+}
+
+async function ensurePaymentReceiptBucket() {
+  const { data: buckets, error: listError } = await supabase.storage.listBuckets();
+  if (listError) throw listError;
+  if (buckets.some((bucket) => bucket.name === PAYMENT_RECEIPT_BUCKET)) return;
+
+  const { error: createError } = await supabase.storage.createBucket(PAYMENT_RECEIPT_BUCKET, {
+    public: false,
+    fileSizeLimit: MAX_PAYMENT_RECEIPT_BYTES,
+    allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp']
+  });
+  if (!createError) return;
+
+  const { data: refreshedBuckets, error: refreshError } = await supabase.storage.listBuckets();
+  if (refreshError) throw refreshError;
+  if (!refreshedBuckets.some((bucket) => bucket.name === PAYMENT_RECEIPT_BUCKET)) {
+    throw createError;
+  }
+}
+
+async function withPaymentReceiptUrls(payments) {
+  return Promise.all(payments.map(async (payment) => {
+    if (!payment.strReceiptStoragePath) return payment;
+    const { data, error } = await supabase.storage
+      .from(PAYMENT_RECEIPT_BUCKET)
+      .createSignedUrl(payment.strReceiptStoragePath, 60 * 60);
+    if (error) throw error;
+    return { ...payment, strReceiptUrl: data.signedUrl };
+  }));
 }
 
 function cleanStudent(student) {
@@ -226,6 +296,7 @@ async function getStudentFullBundle(studentId) {
   const typeById = indexBy(contactTypes, 'lngContactTypeID');
   const linkedCourse = links[0] || null;
   const course = linkedCourse ? courseById.get(String(linkedCourse.lngCourseID)) : null;
+  const studentPayments = await withPaymentReceiptUrls(payments);
 
   return {
     student: {
@@ -258,7 +329,7 @@ async function getStudentFullBundle(studentId) {
       ...document,
       strReviewerName: employeeById.get(String(document.lngReviewedByEmpID))?.strEmpName || null
     })),
-    payments: payments.map((payment) => ({
+    payments: studentPayments.map((payment) => ({
       ...payment,
       strVerifierName: employeeById.get(String(payment.lngVerifiedByEmpID))?.strEmpName || null
     })),
@@ -338,11 +409,12 @@ async function getStaffOverview(employee) {
     ]);
     const studentById = indexBy(studentRows, 'lngStudentID');
     const employeeById = indexBy(employeeRows, 'lngEmpID');
+    const paymentRows = await withPaymentReceiptUrls(payments);
 
     return {
       ...emptyOverview,
       students: studentRows,
-      payments: payments.map((payment) => {
+      payments: paymentRows.map((payment) => {
         const student = studentById.get(String(payment.lngStudentID)) || {};
         return {
           ...payment,
@@ -546,7 +618,8 @@ async function getStaffOverview(employee) {
   };
 
   if (role === 'ADMIN') {
-    overview.payments = payments.map((payment) => {
+    const paymentRows = await withPaymentReceiptUrls(payments);
+    overview.payments = paymentRows.map((payment) => {
       const student = studentById.get(String(payment.lngStudentID)) || {};
       return {
         ...payment,
@@ -826,6 +899,10 @@ async function createApplicant(body) {
   if (String(password).length < 8) {
     throw new HttpError(400, 'Password must be at least 8 characters long.');
   }
+  const selectedCourse = await one('tblCourseList', 'lngCourseID', Number(courseId));
+  if (!selectedCourse || !APPLICANT_COURSE_CODE_SET.has(String(selectedCourse.strCourseCode).toUpperCase())) {
+    throw new HttpError(400, 'Please select one of the approved degree programs.');
+  }
 
   const existingRows = await rows('tblStudentInformation', 'lngStudentID');
   if (existingRows.some((student) => String(student.strUsername || '').toLocaleLowerCase() === String(username).trim().toLocaleLowerCase())) {
@@ -956,7 +1033,9 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/api/public/courses' && req.method === 'GET') {
-      const courses = await rows('tblCourseList', 'lngCourseID');
+      const courses = (await rows('tblCourseList', 'lngCourseID'))
+        .filter((course) => APPLICANT_COURSE_CODE_SET.has(String(course.strCourseCode).toUpperCase()))
+        .sort((a, b) => APPLICANT_COURSE_CODES.indexOf(a.strCourseCode) - APPLICANT_COURSE_CODES.indexOf(b.strCourseCode));
       return sendJson(res, 200, { courses });
     }
 
@@ -998,6 +1077,114 @@ const server = http.createServer(async (req, res) => {
       const bundle = await getStudentFullBundle(studentId);
       if (!bundle) throw new HttpError(404, 'Student record not found.');
       return sendJson(res, 200, bundle);
+    }
+
+    if (pathname === '/api/registration-form' && req.method === 'GET') {
+      const studentId = Number(parsedUrl.searchParams.get('studentId'));
+      const formType = parsedUrl.searchParams.get('type');
+      if (!Number.isSafeInteger(studentId) || studentId < 1) {
+        throw new HttpError(400, 'A valid student ID is required.');
+      }
+      if (!['pre-registration', 'official-registration'].includes(formType)) {
+        throw new HttpError(400, 'Choose a valid registration form type.');
+      }
+
+      const principal = await requirePrincipal(req);
+      let student;
+      let facultyEmployee = null;
+      if (principal.type === 'student') {
+        student = await requireStudent(req, studentId);
+      } else if (principal.type === 'staff' && principal.role === 'REGISTRAR') {
+        student = await one('tblStudentInformation', 'lngStudentID', studentId);
+      } else if (principal.type === 'staff' && principal.role === 'FACULTY') {
+        facultyEmployee = principal.employee;
+        student = await one('tblStudentInformation', 'lngStudentID', studentId);
+      } else {
+        throw new HttpError(403, 'Only students, Registrar, and assigned Faculty may print registration forms.');
+      }
+      if (!student) throw new HttpError(404, 'Student record not found.');
+      if (
+        principal.type === 'student' &&
+        formType === 'official-registration' &&
+        Number(student.ysnDeanPreRegReleased) !== 1
+      ) {
+        throw new HttpError(403, 'The Official Registration Form is available after Dean release.');
+      }
+
+      const [links, loads] = await Promise.all([
+        query(supabase.from('tblLINKStudent_Course').select('*').eq('lngStudentID', studentId)),
+        query(
+          supabase.from('tblStudentSubjectLoad')
+            .select('*')
+            .eq('lngStudentID', studentId)
+            .eq('strTerm', student.strSemester)
+            .order('lngLoadID', { ascending: true })
+        )
+      ]);
+      const sectionIds = [...new Set(loads.map((load) => load.lngSectionID))];
+      const sections = sectionIds.length
+        ? await query(supabase.from('tblSubjectSections').select('*').in('lngSectionID', sectionIds))
+        : [];
+      const sectionById = indexBy(sections, 'lngSectionID');
+
+      if (
+        facultyEmployee &&
+        !sections.some((section) => Number(section.lngFacultyEmpID) === Number(facultyEmployee.lngEmpID))
+      ) {
+        throw new HttpError(403, 'Faculty may print forms only for students in their assigned sections.');
+      }
+
+      const facultyIds = [...new Set(sections.map((section) => section.lngFacultyEmpID).filter(Boolean))];
+      const [course, employees] = await Promise.all([
+        links[0] ? one('tblCourseList', 'lngCourseID', links[0].lngCourseID) : null,
+        facultyIds.length
+          ? query(supabase.from('tblEmployees').select('lngEmpID,strEmpName').in('lngEmpID', facultyIds))
+          : []
+      ]);
+      const employeeById = indexBy(employees, 'lngEmpID');
+      const subjects = loads.map((load) => {
+        const section = sectionById.get(String(load.lngSectionID));
+        if (!section) return null;
+        const units = Math.max(0, Number(section.intUnits) || 0);
+        const code = String(section.strSubjectCode || '').trim().toUpperCase();
+        const hasLabCode = /LAB$/.test(code);
+        const hasLectureCode = /LEC$/.test(code);
+        const hasLabFee = Number(section.curLabFee) > 0;
+        const labUnits = hasLabCode ? units : (hasLectureCode ? 0 : (hasLabFee ? Math.min(units, 1) : 0));
+        const lectureUnits = hasLabCode ? 0 : (hasLectureCode ? units : units - labUnits);
+        return {
+          strSubjectCode: section.strSubjectCode,
+          strSubjectTitle: section.strSubjectTitle,
+          strPrerequisiteCode: section.strPrerequisiteCode || 'NONE',
+          strSectionName: section.strSectionName,
+          intLectureUnits: lectureUnits,
+          intLabUnits: labUnits,
+          intUnits: units,
+          intTuitionUnits: units,
+          strProfessorName: employeeById.get(String(section.lngFacultyEmpID))?.strEmpName || 'TBA',
+          strSchedule: section.strSchedule
+        };
+      }).filter(Boolean);
+
+      return sendJson(res, 200, {
+        formType,
+        financialTemplateDataUrl: `data:image/png;base64,${fs.readFileSync(REGISTRATION_FINANCIAL_TEMPLATE_PATH).toString('base64')}`,
+        student: {
+          strStudentNo: student.strStudentNo,
+          strFirstName: student.strFirstName,
+          strMiddleName: student.strMiddleName,
+          strLastName: student.strLastName,
+          strEnrollmentStatus: student.strEnrollmentStatus,
+          strSemester: student.strSemester,
+          intYearLevel: student.intYearLevel,
+          ysnDeanPreRegReleased: student.ysnDeanPreRegReleased
+        },
+        course: course ? {
+          strCourseCode: course.strCourseCode,
+          strCourseDescription: course.strCourseDescription
+        } : null,
+        subjects
+      });
     }
 
     if (pathname === '/api/student/enroll-subject' && req.method === 'POST') {
@@ -1061,7 +1248,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/api/student/submit-qr-payment' && req.method === 'POST') {
-      const { studentId, amount, paymentMethod, receiptFileName, referenceNo } = await parseBody(req);
+      const { studentId, amount, paymentMethod, receiptFileName, receiptDataUrl, referenceNo } = await parseBody(req);
       const student = await requireStudent(req, studentId);
       if (!Number.isFinite(Number(amount)) || Number(amount) <= 0) {
         throw new HttpError(400, 'Enter a valid payment amount.');
@@ -1069,19 +1256,44 @@ const server = http.createServer(async (req, res) => {
       if (!student.ysnDeanPreRegReleased) {
         throw new HttpError(400, 'Pre-Registration Form has not yet been released. Please await clearance before settling payment.');
       }
+      if (!PAYMENT_METHODS.has(paymentMethod)) {
+        throw new HttpError(400, 'Select a supported QR Ph payment method.');
+      }
+      const receipt = decodePaymentReceipt(receiptDataUrl, receiptFileName);
       const reference = referenceNo || `JOI-QR-${new Date().getFullYear()}-${crypto.randomInt(10000, 100000)}`;
       const amountValue = Number(amount);
       const qrPayload = `JOI-ACADEMY|STU:${student.strStudentNo}|AMT:${amountValue.toFixed(2)}|REF:${reference}`;
-      await insertOne('tblPayments', {
-        lngStudentID: student.lngStudentID,
-        strReferenceNo: reference,
-        strPaymentMethod: paymentMethod || 'QR Ph Dynamic (GCash / Maya / InstaPay)',
-        curAmount: amountValue,
-        strQRPayload: qrPayload,
-        strReceiptFileName: receiptFileName || `QR_Receipt_${reference}.png`,
-        strStatus: 'Pending Verification',
-        strRemarks: 'Submitted via Student QR Payment Portal (FR-007)'
-      });
+      await ensurePaymentReceiptBucket();
+      const receiptStoragePath = `${student.lngStudentID}/${reference}/${crypto.randomUUID()}-${receipt.safeFileName}`;
+      const { error: uploadError } = await supabase.storage
+        .from(PAYMENT_RECEIPT_BUCKET)
+        .upload(receiptStoragePath, receipt.buffer, {
+          contentType: receipt.contentType,
+          upsert: false
+        });
+      if (uploadError) throw uploadError;
+
+      try {
+        await insertOne('tblPayments', {
+          lngStudentID: student.lngStudentID,
+          strReferenceNo: reference,
+          strPaymentMethod: paymentMethod,
+          curAmount: amountValue,
+          strQRPayload: qrPayload,
+          strReceiptFileName: receipt.safeFileName,
+          strReceiptStoragePath: receiptStoragePath,
+          strStatus: 'Pending Verification',
+          strRemarks: 'Submitted via Student QR Payment Portal (FR-007)'
+        });
+      } catch (error) {
+        const { error: cleanupError } = await supabase.storage
+          .from(PAYMENT_RECEIPT_BUCKET)
+          .remove([receiptStoragePath]);
+        if (cleanupError) {
+          console.error('Failed to remove receipt after payment record creation failed:', cleanupError);
+        }
+        throw error;
+      }
       if (student.strEnrollmentStatus !== 'Officially Enrolled') {
         await updateOne('tblStudentInformation', 'lngStudentID', student.lngStudentID, {
           strEnrollmentStatus: 'Awaiting Payment Verification',

@@ -155,6 +155,9 @@ JOI/
 3. Student routes call Supabase RPC functions or table helpers.
 4. Subject enrollment and removal use `joi_enroll_subject` and `joi_drop_subject` SQL functions.
 5. `getStudentFullBundle()` aggregates the student, balance, subjects, sections, documents, payments, notes, and contacts.
+6. `/api/registration-form?studentId=...&type=pre-registration|official-registration` returns a print-only form payload. Students can print their own pre-registration form; official registration is available to students only after `ysnDeanPreRegReleased` is set. Registrar can print for any student, while Faculty is limited to students with a current-term load in an assigned section.
+
+The printable form uses current-term subject loads and includes prerequisites, sections, lecture/lab and tuition units, professors, and schedules. Because the current section table stores total units rather than separate lecture/lab units, explicit `LAB`/`LEC` code suffixes determine those splits; otherwise lab-fee sections are treated as having one lab unit and the remaining units as lecture units. The financial breakdown, installment schedule, discounts, and payment trail use the static template in `J.O.I/registration-financial-template.png`; it is returned only through the authenticated form endpoint rather than served as a public asset.
 
 #### Staff operations
 
@@ -197,7 +200,7 @@ Student authorization is enforced by `requireStudent(req, requestedId)`: the pri
 
 Staff authorization is enforced by `requireRole(req, roles)`: the principal must be a staff account with one of the allowed `strAccess` values.
 
-Recognized staff roles are `ADMIN`, `REGISTRAR`, `FINANCE`, `FACULTY`, and `DEAN`. The frontend maps them to tabs, but route-level server authorization remains the actual security boundary.
+Recognized staff roles are `ADMIN`, `REGISTRAR`, `FINANCE`, and `FACULTY`. The frontend maps them to tabs, but route-level server authorization remains the actual security boundary. Registration-form printing is limited to `REGISTRAR` and assigned `FACULTY` accounts.
 
 #### Role-specific overview filtering
 
@@ -229,7 +232,7 @@ All application tables are in the PostgreSQL `public` schema. All use `bigint` i
 | `tblSubjectSections` | Course, subject code/title, units, section/schedule/room, faculty FK, prerequisite, capacity, enrolled count, and fees |
 | `tblStudentSubjectLoad` | Student/section/term load, status, grade, and encoded timestamp; unique by student/section/term |
 | `tblAdmissionDocuments` | Student document metadata, status/remarks, reviewer, upload/review timestamps |
-| `tblPayments` | Student payment, unique reference, method, amount, QR payload, receipt, status, verifier, and timestamps |
+| `tblPayments` | Student payment, unique reference, method, amount, QR payload, receipt filename/storage path, status, verifier, and timestamps |
 | `tblPromissoryNotes` | Student note, unique reference, covered amount, terms/due date/status, logger, and timestamp |
 | `tblDatabaseBackups` | Legacy backup metadata representation; not a live backup mechanism |
 | `tblStudentAssessment` | Student gross assessment, balance, status, logger, and timestamp |
@@ -275,10 +278,11 @@ The server also handles `OPTIONS *` with `204` and `Access-Control-Allow-Methods
 | `POST` | `/api/auth/refresh` | JSON `{ refreshToken }` | `200 { token, refreshToken }` |
 | `POST` | `/api/applicant/apply` | 4-page draft `{ personal, education, family, documents, courseId, username, password, confirmedReview }` | `201` with message, student ID/number, optional tokens, and confirmation requirement |
 | `GET` | `/api/student/dashboard/:studentId` | URL student ID; Bearer auth | `200` student bundle containing student, assessment, enrolled subjects, sections, documents, payments, notes, and contacts |
+| `GET` | `/api/registration-form` | Query `{ studentId, type }`; Bearer auth; `type` is `pre-registration` or `official-registration` | `200` print form data with current-term subjects; subject-owned access, Dean-release gate for students, and Registrar/assigned-Faculty staff scope |
 | `POST` | `/api/student/enroll-subject` | `{ studentId, sectionId }` | `200 { message, bundle }` |
 | `POST` | `/api/student/drop-subject` | `{ studentId, loadId }` | `200 { message, bundle }` |
 | `POST` | `/api/student/upload-document` | `{ studentId, docType, fileName, fileSize }` | `201 { message, bundle }`; stores metadata only |
-| `POST` | `/api/student/submit-qr-payment` | `{ studentId, amount, paymentMethod, receiptFileName, referenceNo }` | `201 { message, bundle }` |
+| `POST` | `/api/student/submit-qr-payment` | `{ studentId, amount, paymentMethod, receiptFileName, receiptDataUrl, referenceNo }`; accepts PNG, JPG, or WebP up to 3 MB | `201 { message, bundle }`; stores the image in private Supabase Storage and returns a signed receipt URL in the bundle |
 | `POST` | `/api/student/inquiry` | `{ studentId, category, message }` | `201 { message, bundle }` |
 | `GET` | `/api/staff/overview` | Bearer auth; role resolved server-side | `200` role-filtered staff overview |
 | `POST` | `/api/registrar/review-document` | `{ docId, status, remarks }` | `200 { message }` |
@@ -297,9 +301,9 @@ All JSON API errors use `sendJson(res, status, { error: message })`. Status defa
 - **Supabase PostgreSQL:** configured in `J.O.I/server.js` and `J.O.I/migrate-sqlite-to-supabase.js` by `SUPABASE_URL` and the service/publishable keys.
 - **Supabase Auth:** used for sign-in, sign-up, bearer identity lookup, token refresh, employee invitations, and account cleanup.
 - **Supabase Admin API:** used for employee invitations and deletion cleanup.
-- **No external payment SDK/payment gateway is implemented.** QR payment strings and receipt metadata are generated/stored locally in Supabase; `J.O.I/public/app.js` has a deterministic visual QR SVG generator only.
+- **No external payment SDK/payment gateway is implemented.** QR payment payloads are generated internally; uploaded receipt images are stored in Supabase Storage for Finance review.
 - **No email provider SDK is implemented.** Applicant confirmation and staff invitation depend on Supabase Auth email configuration. Registrar "email notification" text is represented by a contact record and response message rather than a live email send.
-- **No Supabase Storage integration is implemented.** Uploaded documents and payment receipts remain file-name metadata.
+- **Supabase Storage** stores student QR payment receipt images in the private `joi-payment-receipts` bucket. The server creates this bucket on first receipt upload and returns short-lived signed URLs only to authorized student or finance views. Admission document uploads remain metadata-only.
 
 ## 5. Environment & Configuration
 
@@ -332,7 +336,7 @@ Do not document or commit actual secret values. The `.env.example` intentionally
 - `J.O.I/package-lock.json`: npm dependency resolution.
 - `J.O.I/.env.example`: environment template.
 - `.gitignore`: ignores `.env`, `node_modules`, `J.O.I/*.db*`, `J.O.I/backups/`, and reference-index items.
-- `J.O.I/public/index.html`: cache-busting script load is `app.js?v=3`.
+- `J.O.I/public/index.html`: cache-busting script load is `app.js?v=11`.
 - Static server MIME types cover HTML, CSS, JavaScript, JSON, PNG, JPEG, SVG, and ICO.
 
 No linter, formatter, bundler, transpiler, Dockerfile, CI workflow, deployment manifest, or test configuration is present.
@@ -401,8 +405,8 @@ No linter, formatter, bundler, transpiler, Dockerfile, CI workflow, deployment m
 
 ### Data and integration limitations
 
-- Document uploads store only names/type/size metadata. Supabase Storage is not used.
-- QR payment receipts store file-name metadata only; no actual receipt upload or payment gateway verification occurs.
+- Admission document uploads store only names/type/size metadata.
+- QR payment receipts upload actual image files to private Supabase Storage and remain pending finance review until verified. No payment gateway verification occurs automatically.
 - Registrar and finance routes record notification/contact entries, but do not send live email.
 - Email confirmation behavior depends on Supabase Auth configuration and session/identity response shape.
 - The staff overview server assembles large complete data sets before role filtering. Filtering occurs after retrieval, not as database-level authorization.
@@ -429,7 +433,7 @@ No linter, formatter, bundler, transpiler, Dockerfile, CI workflow, deployment m
 - The frontend and backend are both monolithic.
 - Rendered HTML uses many inline styles and inline event handlers.
 - Requirement labels, status text, and academic rules are repeated across UI, server, and SQL.
-- The UI cache-busting script query is fixed at `app.js?v=3`.
+- The UI cache-busting script query is fixed at `app.js?v=11`.
 - No shared API schema/types package or generated Supabase types are present.
 - The mixed legacy field naming makes it easy to confuse database columns and enriched view fields.
 - The repository has no automated verification for SQL schema drift, route coverage, or frontend rendering.
