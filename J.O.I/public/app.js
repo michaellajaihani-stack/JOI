@@ -14,31 +14,30 @@
     password: '',
     confirmedReview: false,
     personal: {
-      applicantType: 'New Applicant eshman)',
+      applicantType: 'New Applicant',
       title: 'Mr./Ms.',
       firstName: '',
       middleName: '',
       lastName: '',
-      dob: '2007-04-12',
+      dob: '',
       email: '',
       telephone: '',
       altTelephone: '',
-      address1: '121 H.V. Dela Costa Street',
-      address2: 'Salcedo Village, Brgy. Bel-Air',
-      city: 'Makati City',
-      county: 'Metro Manila',
-      postCode: '1209',
+      address1: '',
+      address2: '',
+      city: '',
+      county: '',
+      postCode: '',
       country: 'Philippines'
     },
     education: {
       highSchool: '',
-      schoolAddress: 'Makati City',
       lrn: '',
-      strand: 'STEM (Science, Technology, Engineering, and Mathematics)',
-      gradYear: '2026',
-      gwa: '92.5',
+      strand: '',
+      gradYear: '',
+      gwa: '',
       yearLevel: 1,
-      honors: 'With Honors',
+      honors: '',
       previousCollege: ''
     },
     family: {
@@ -46,20 +45,25 @@
       fatherOccupation: '',
       motherName: '',
       motherOccupation: '',
-      guardianName: '',
-      guardianRelation: 'Parent',
-      guardianPhone: '',
-      annualIncome: 'PHP 600,000 - PHP 900,000'
-    },
-    documents: [
-      { docType: 'Form 138 (Senior High Report Card)', fileName: 'Form138_ReportCard_2026.pdf', fileSize: '1.4 MB' },
-      { docType: 'Certificate of Good Moral Character', fileName: 'Good_Moral_Certificate.pdf', fileSize: '860 KB' },
-      { docType: 'PSA Birth Certificate / TOR', fileName: 'PSA_Birth_Certificate.pdf', fileSize: '1.1 MB' }
-    ]
+      emergencyContactName: '',
+      emergencyContactRelation: 'Parent',
+      emergencyContactPhone: '',
+      annualIncome: ''
+    }
   };
+
+  const REGISTRAR_LIFECYCLE_TABS = [
+    { id: 'registrar-official', status: 'Officially Enrolled', label: 'Officially Enrolled' },
+    { id: 'registrar-unofficial', status: 'Unofficially Enrolled', label: 'Unofficially Enrolled' },
+    { id: 'registrar-pending', status: 'Pending Application', label: 'Pending Application' },
+    { id: 'registrar-dropped', status: 'Dropped', label: 'Dropped' },
+    { id: 'registrar-graduated', status: 'Graduated', label: 'Graduated' },
+    { id: 'registrar-transferred', status: 'Transferred', label: 'Transferred' }
+  ];
 
   const ROLE_TABS = {
     ADMIN: [
+      ...REGISTRAR_LIFECYCLE_TABS,
       { id: 'admin-dashboard', label: 'System Config & Accounts' },
       { id: 'admin-colleges', label: 'Colleges & Staff' },
       { id: 'admin-database', label: 'Database Management' },
@@ -70,7 +74,7 @@
       { id: 'faculty-grades', label: 'Faculty: Classes & Grades' }
     ],
     REGISTRAR: [
-      { id: 'registrar-documents', label: 'Admissions & Document Review' },
+      ...REGISTRAR_LIFECYCLE_TABS,
       { id: 'registrar-sections', label: 'Courses, Blocks & Sections' },
       { id: 'registrar-placement', label: 'Student Placement & Master Lists' },
       { id: 'registrar-colleges', label: 'Colleges & Staff' }
@@ -102,15 +106,20 @@
     },
     currentUser: null,
     studentBundle: null,
+    applicantStatus: null,
     staffOverview: null,
+    registrarPage: null,
+    registrarProfile: null,
+    registrarFilters: { search: '', collegeId: '', courseId: '', yearLevel: '', term: '', sectionId: '', page: 1 },
     publicCourses: [],
     studentTab: 'overview', // 'overview' | 'courses' | 'payments' | 'documents' | 'profile' | 'contacts'
-    staffTab: 'registrar-documents',
+    staffTab: 'registrar-pending',
     masterListSectionFilter: 'ALL',
     adminSelectedTable: 'tblEmployees',
     registrarEditSection: null,
     registrarTransferLoad: null,
     paymentReceiptPreviewUrl: null,
+    documentPreviewUrls: {},
     intakeDraft: loadDraft()
   };
 
@@ -122,12 +131,10 @@
         return {
           ...defaultDraft,
           ...parsed,
+          step: Math.max(1, Math.min(4, Number(parsed.step) || 1)),
           personal: { ...defaultDraft.personal, ...(parsed.personal || {}) },
           education: { ...defaultDraft.education, ...(parsed.education || {}) },
-          family: { ...defaultDraft.family, ...(parsed.family || {}) },
-          documents: Array.isArray(parsed.documents) && parsed.documents.length > 0
-            ? parsed.documents
-            : defaultDraft.documents
+          family: { ...defaultDraft.family, ...(parsed.family || {}) }
         };
       }
     } catch (_) {}
@@ -478,7 +485,13 @@
       });
       state.currentUser = res;
 
-      if (res.userType === 'student') {
+      if (res.userType === 'applicant') {
+        state.applicantStatus = await apiFetch('/api/applicant/status');
+        state.view = 'application-status';
+        showToast(`Application ${state.applicantStatus.application.strApplicationReference} submitted for Registrar review.`, 'success');
+      } else if (res.userType === 'student' && res.mustChangePassword) {
+        state.view = 'student-password-change';
+      } else if (res.userType === 'student') {
         const bundle = await apiFetch(`/api/student/dashboard/${res.studentId}`);
         state.studentBundle = bundle;
         state.studentTab = 'overview';
@@ -488,7 +501,9 @@
         const overview = await apiFetch('/api/staff/overview');
         state.staffOverview = overview;
         const allowedTabs = ROLE_TABS[res.role] || [];
-        state.staffTab = allowedTabs[0]?.id || 'registrar-documents';
+        state.staffTab = allowedTabs[0]?.id || 'registrar-pending';
+        const lifecycleTab = REGISTRAR_LIFECYCLE_TABS.find((tab) => tab.id === state.staffTab);
+        if (lifecycleTab) await loadRegistrarPage(lifecycleTab.status);
         state.view = 'staff-portal';
         showToast(`Authenticated as ${res.name} — ${res.position} (${res.role})`, 'success');
       }
@@ -506,7 +521,26 @@
 
   async function refreshStaffPortal() {
     state.staffOverview = await apiFetch('/api/staff/overview');
+    const activeLifecycleTab = REGISTRAR_LIFECYCLE_TABS.find((tab) => tab.id === state.staffTab);
+    if (activeLifecycleTab) await loadRegistrarPage(activeLifecycleTab.status);
     render();
+  }
+
+  async function loadRegistrarPage(status, page = 1) {
+    const filters = state.registrarFilters;
+    const params = new URLSearchParams({ status, page: String(page), pageSize: '25' });
+    for (const [key, value] of Object.entries({
+      search: filters.search,
+      collegeId: filters.collegeId,
+      courseId: filters.courseId,
+      yearLevel: filters.yearLevel,
+      term: filters.term,
+      sectionId: filters.sectionId
+    })) {
+      if (value) params.set(key, value);
+    }
+    state.registrarPage = await apiFetch(`/api/registrar/students?${params.toString()}`);
+    state.registrarProfile = null;
   }
 
   // =========================================================================
@@ -788,8 +822,7 @@
       { num: 1, label: '1. Personal Details' },
       { num: 2, label: '2. Educational Background' },
       { num: 3, label: '3. Family Information' },
-      { num: 4, label: '4. Document Uploads' },
-      { num: 5, label: '5. Review & Confirm' }
+      { num: 4, label: '4. Review & Confirm' }
     ];
 
     let stepBody = '';
@@ -797,7 +830,7 @@
       stepBody = `
         <div class="alert-banner alert-info">
           <div>
-            <strong>Step 1 of 4 — Personal Profile &amp; Degree Selection :</strong>
+            <strong>Step 1 of 4 — Personal Profile &amp; Degree Selection:</strong>
             Enter your legal name and contact information as they appear on your PSA Birth Certificate.
           </div>
           <span class="badge badge-info"></span>
@@ -807,7 +840,7 @@
           <div class="form-field">
             <label>Applicant Classification </label>
             <select onchange="window.JOIApp.updateDraft('personal','applicantType',this.value)">
-              <option value="Applicant" ${d.personal.applicantType === 'Applicant' ? 'selected' : ''}>New Applicant (Freshman)</option>
+              <option value="New Applicant" ${d.personal.applicantType === 'New Applicant' ? 'selected' : ''}>New Applicant (Freshman)</option>
               <option value="Transferee" ${d.personal.applicantType === 'Transferee' ? 'selected' : ''}>Transferee Applicant</option>
             </select>
           </div>
@@ -917,7 +950,7 @@
           <div class="form-field">
             <label>Create Portal Password </label>
             <div style="position:relative;display:flex;align-items:center;">
-              <input type="password" id="intake-password-input" value="${escapeHtml(d.password)}" placeholder="Minimum 6 characters" oninput="window.JOIApp.updateDraftRoot('password',this.value)" style="flex:1;padding-right:30px;" data-show="false" />
+              <input type="password" id="intake-password-input" value="${escapeHtml(d.password)}" placeholder="Minimum 8 characters" oninput="window.JOIApp.updateDraftRoot('password',this.value)" style="flex:1;padding-right:30px;" data-show="false" />
               <button type="button" onclick="window.JOIApp.toggleIntakePassword()" style="position:absolute;right:4px;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:4px;width:24px;height:24px;cursor:pointer;font-size:12px;line-height:1;display:flex;align-items:center;justify-content:center;">🙈</button>
             </div>
           </div>
@@ -943,6 +976,7 @@
           <div class="form-field">
             <label>SHS Academic Track / Strand</label>
             <select onchange="window.JOIApp.updateDraft('education','strand',this.value)">
+              <option value="" ${d.education.strand ? '' : 'selected'}>Select an academic track</option>
               <option value="STEM" ${d.education.strand.includes('STEM') ? 'selected' : ''}>STEM (Science, Technology, Engineering &amp; Math)</option>
               <option value="ABM" ${d.education.strand.includes('ABM') ? 'selected' : ''}>ABM (Accountancy, Business &amp; Management)</option>
               <option value="HUMSS" ${d.education.strand.includes('HUMSS') ? 'selected' : ''}>HUMSS</option>
@@ -953,7 +987,7 @@
         <div class="form-grid">
           <div class="form-field">
             <label>Year Graduated</label>
-            <input type="text" value="${escapeHtml(d.education.gradYear)}" oninput="window.JOIApp.updateDraft('education','gradYear',this.value)" />
+            <input type="number" min="1950" max="${new Date().getFullYear()}" value="${escapeHtml(d.education.gradYear)}" oninput="window.JOIApp.updateDraft('education','gradYear',this.value)" />
           </div>
           <div class="form-field">
             <label>General Weighted Average (GWA %)</label>
@@ -963,6 +997,12 @@
             <label>Academic Honors / Distinction</label>
             <input type="text" value="${escapeHtml(d.education.honors)}" oninput="window.JOIApp.updateDraft('education','honors',this.value)" />
           </div>
+          <div class="form-field">
+            <label>Entry Year Level</label>
+            <select onchange="window.JOIApp.updateDraft('education','yearLevel',Number(this.value))">
+              ${[1, 2, 3, 4, 5, 6].map((year) => `<option value="${year}" ${Number(d.education.yearLevel) === year ? 'selected' : ''}>Year ${year}</option>`).join('')}
+            </select>
+          </div>
         </div>
       `;
     } else if (step === 3) {
@@ -970,7 +1010,7 @@
         <div class="alert-banner alert-info">
           <div>
             <strong>Step 3 of 4 — Family &amp; Emergency Guardian Information:</strong>
-            Required for scholarship evaluation, emergency contact notifications, and Promissory Note co-maker verification.
+            Provide family details, household income, and a primary emergency contact.
           </div>
         </div>
         <div class="form-grid">
@@ -993,64 +1033,33 @@
         </div>
         <div class="form-grid">
           <div class="form-field">
-            <label>Primary Emergency Guardian Contact No. *</label>
-            <input type="tel" class="tel-only" data-section="family" data-key="guardianPhone" value="${escapeHtml(d.family.guardianPhone)}" placeholder="e.g. 09178880144" />
+            <label>Primary Emergency Contact Name *</label>
+            <input type="text" value="${escapeHtml(d.family.emergencyContactName)}" oninput="window.JOIApp.updateDraft('family','emergencyContactName',this.value)" />
+          </div>
+          <div class="form-field">
+            <label>Relationship</label>
+            <input type="text" value="${escapeHtml(d.family.emergencyContactRelation)}" oninput="window.JOIApp.updateDraft('family','emergencyContactRelation',this.value)" />
+          </div>
+          <div class="form-field">
+            <label>Primary Emergency Contact Number *</label>
+            <input type="tel" class="tel-only" data-section="family" data-key="emergencyContactPhone" value="${escapeHtml(d.family.emergencyContactPhone)}" placeholder="e.g. 09178880144" />
           </div>
           <div class="form-field">
             <label>Household Annual Income Bracket</label>
             <select onchange="window.JOIApp.updateDraft('family','annualIncome',this.value)">
-              <option value="Below PHP 300,000">Below PHP 300,000</option>
-              <option value="PHP 300,000 - PHP 600,000">PHP 300,000 - PHP 600,000</option>
-              <option value="PHP 600,000 - PHP 900,000" selected>PHP 600,000 - PHP 900,000</option>
-              <option value="Above PHP 900,000">Above PHP 900,000</option>
+              <option value="">Select an income bracket</option>
+              ${['Below PHP 300,000', 'PHP 300,000 - PHP 600,000', 'PHP 600,000 - PHP 900,000', 'Above PHP 900,000'].map((bracket) => `<option value="${bracket}" ${d.family.annualIncome === bracket ? 'selected' : ''}>${bracket}</option>`).join('')}
             </select>
           </div>
         </div>
       `;
     } else if (step === 4) {
-      stepBody = `
-        <div class="alert-banner alert-info">
-          <div>
-            <strong>Step 4 of 4 — Digital Admission Document Uploads:</strong>
-            Upload digital copies of your required credentials (Form 138, Transcript of Records, Good Moral Certificate). These are routed directly to the Registrar Office for online review .
-          </div>
-        </div>
-
-        <div class="data-table-wrap" style="margin-bottom:16px;">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Requirement Type</th>
-                <th>Selected Digital File</th>
-                <th>File Size</th>
-                <th>Upload Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${d.documents.map((doc, idx) => `
-                <tr>
-                  <td><strong>${escapeHtml(doc.docType)}</strong></td>
-                  <td><code>${escapeHtml(doc.fileName)}</code></td>
-                  <td>${escapeHtml(doc.fileSize)}</td>
-                  <td>
-                    <label class="btn btn-outline btn-sm" style="cursor:pointer;">
-                      Choose File
-                      <input type="file" style="display:none;" onchange="window.JOIApp.handleIntakeFileSelect(${idx}, this)" />
-                    </label>
-                  </td>
-                </tr>
-              `).join('')}
-            </tbody>
-          </table>
-        </div>
-      `;
-    } else if (step === 5) {
       const selectedCourse = state.publicCourses.find((c) => Number(c.lngCourseID) === Number(d.courseId)) || { strCourseCode: 'BSCOE', strCourseDescription: 'BS Computer Engineering' };
       stepBody = `
         <div class="alert-banner alert-inc">
           <div>
-            <strong>Mandatory Review &amp; Confirm Step:</strong>
-            Please verify all information across the 4 intake pages below before final submission. Once submitted, returning student profile fields are locked against unauthorized edits.
+            <strong>Review &amp; Confirm:</strong>
+            Verify your information before submission. Admission documents are not required at this stage and can be uploaded after approval in the Student Portal.
           </div>
         </div>
 
@@ -1072,18 +1081,18 @@
             <div style="font-size:13px;margin-top:2px;">${escapeHtml(d.education.highSchool || 'Not specified')} (${escapeHtml(d.education.strand)}) &bull; GWA: ${escapeHtml(d.education.gwa)}</div>
           </div>
           <div>
-            <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;">Attached Admission Documents (${d.documents.length})</div>
-            <div style="font-size:12.5px;margin-top:2px;">${d.documents.map((x) => escapeHtml(x.fileName)).join(', ')}</div>
-          </div>
-          <div>
             <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;">Portal Login Username</div>
             <div style="font-size:14px;font-weight:700;color:var(--joi-navy);margin-top:2px;">${escapeHtml(d.username || '(Please set on Step 1)')}</div>
+          </div>
+          <div>
+            <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;">Primary Emergency Contact</div>
+            <div style="font-size:13px;margin-top:2px;">${escapeHtml(d.family.emergencyContactName)} (${escapeHtml(d.family.emergencyContactRelation)}) — ${escapeHtml(d.family.emergencyContactPhone)}</div>
           </div>
         </div>
 
         <label style="display:flex;align-items:center;gap:10px;margin-top:16px;font-size:13.5px;font-weight:600;cursor:pointer;">
           <input type="checkbox" ${d.confirmedReview ? 'checked' : ''} onchange="window.JOIApp.updateDraftRoot('confirmedReview', this.checked)" style="width:18px;height:18px;" />
-          I certify that all personal, academic, family, and digital document submissions are true and accurate.
+          I certify that all personal, academic, and family information provided is true and accurate.
         </label>
       `;
     }
@@ -1094,7 +1103,7 @@
           <div class="wizard-container">
             <div class="wizard-header">
               <div>
-                <h2>Jewel of Intellect Academy — 4-Page Digital Applicant Intake Form</h2>
+                <h2>Jewel of Intellect Academy — Student Application</h2>
                 <p>121 H.V. Dela Costa Street, Salcedo Village, Barangay Bel-Air, Makati City &bull; AY 2026–2027</p>
               </div>
               <div>
@@ -1119,11 +1128,101 @@
                 ${step > 1 ? `<button class="btn btn-outline" onclick="window.JOIApp.setWizardStep(${step - 1})">&larr; Previous Page</button>` : `<span></span>`}
               </div>
               <div style="display:flex;gap:10px;">
-                ${step < 5
+                ${step < 4
                   ? `<button class="btn btn-primary" onclick="window.JOIApp.setWizardStep(${step + 1})">Save &amp; Continue to Page ${step + 1} &rarr;</button>`
                   : `<button class="btn btn-gold" onclick="window.JOIApp.submitApplicantIntake()">Confirm &amp; Submit Application</button>`
                 }
               </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
+  function renderApplicantStatus() {
+    const data = state.applicantStatus;
+    if (!data) return `<div style="padding:40px;color:#fff;text-align:center;">Loading application status...</div>`;
+    const application = data.application;
+    const student = data.student;
+    const education = student.jsonEducationalBg || {};
+    const family = student.jsonFamilyInfo || {};
+    const corrections = Array.isArray(application.jsonCorrectionRequirements)
+      ? application.jsonCorrectionRequirements
+      : [];
+    const statusClass = application.strAdmissionStatus === 'Approved'
+      ? 'badge-success'
+      : (application.strAdmissionStatus === 'Rejected' ? 'badge-danger' : 'badge-warning');
+
+    return `
+      <div class="portal-shell">
+        <div class="portal-topbar">
+          <div class="portal-brand">
+            <img src="/assets/crest.png" alt="JOI Crest" />
+            <div><h1>Application Status</h1><p>${escapeHtml(student.strFirstName)} ${escapeHtml(student.strLastName)} &bull; Applicant Access</p></div>
+          </div>
+          <div class="portal-user-controls">
+            <button class="btn btn-outline btn-sm" onclick="window.JOIApp.refreshApplicantStatus()">Refresh</button>
+            <button class="btn btn-outline btn-sm" onclick="window.JOIApp.logout()">Sign Out</button>
+          </div>
+        </div>
+        <div class="portal-container">
+          <div class="kpi-grid">
+            <div class="kpi-card"><div class="kpi-label">Application Reference</div><div class="kpi-value" style="font-size:17px;">${escapeHtml(application.strApplicationReference)}</div><div class="kpi-sub">Keep this reference for inquiries</div></div>
+            <div class="kpi-card"><div class="kpi-label">Application Decision</div><div class="kpi-value"><span class="badge ${statusClass}">${escapeHtml(application.strAdmissionStatus)}</span></div><div class="kpi-sub">${escapeHtml(application.dtmReviewed || application.dtmSubmitted)}</div></div>
+            <div class="kpi-card"><div class="kpi-label">Student Lifecycle</div><div class="kpi-value" style="font-size:17px;">${escapeHtml(student.strLifecycleStatus)}</div><div class="kpi-sub">${escapeHtml(student.strStudentNo)}</div></div>
+          </div>
+          ${application.strAdmissionStatus === 'Approved' ? `
+            <div class="alert-banner alert-info"><div><strong>Admission approved.</strong> Your official Student ID and temporary password were sent to your registered email. Use Student Access to sign in with that Student ID. Your applicant account remains limited to this status page until the official password transition is complete.</div></div>
+          ` : ''}
+          ${application.strAdmissionStatus === 'Rejected' ? `
+            <div class="alert-banner alert-inc"><div><strong>Application decision:</strong> ${escapeHtml(application.strRegistrarRemarks || 'Please contact the Registrar for information.')}</div></div>
+          ` : ''}
+          ${corrections.length ? `
+            <div class="panel-card"><div class="panel-header"><h3>Correction Requirements</h3></div><div class="panel-body"><ul>${corrections.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul><p>${escapeHtml(application.strRegistrarRemarks || '')}</p></div></div>
+          ` : ''}
+          ${application.strRegistrarRemarks && application.strAdmissionStatus !== 'Rejected' ? `
+            <div class="panel-card"><div class="panel-header"><h3>Registrar Remarks</h3></div><div class="panel-body">${escapeHtml(application.strRegistrarRemarks)}</div></div>
+          ` : ''}
+          <div class="panel-card">
+            <div class="panel-header"><h3>Submitted Application Information</h3></div>
+            <div class="panel-body">
+              <div class="form-grid">
+                <div><strong>Applicant</strong><br/>${escapeHtml(student.strTitle)} ${escapeHtml(student.strFirstName)} ${escapeHtml(student.strMiddleName)} ${escapeHtml(student.strLastName)}</div>
+                <div><strong>Date of Birth</strong><br/>${escapeHtml(student.dtmDOB)}</div>
+                <div><strong>Email / Mobile</strong><br/>${escapeHtml(student['hypE-mailAddress'])} / ${escapeHtml(student.strTelephone)}</div>
+                <div><strong>Alternate Telephone</strong><br/>${escapeHtml(student.strAltTelephone || 'Not provided')}</div>
+                <div><strong>Address</strong><br/>${escapeHtml(student.strAddress1)}, ${escapeHtml(student.strAddress2)}, ${escapeHtml(student.strCity)} ${escapeHtml(student.strPostCode)}</div>
+                <div><strong>Applicant Classification</strong><br/>${escapeHtml(student.strApplicantClassification)}</div>
+                <div><strong>Intended Program</strong><br/>${escapeHtml(student.strCourseCode)} — ${escapeHtml(student.strCourseDescription)}</div>
+                <div><strong>Last School / Track</strong><br/>${escapeHtml(education.highSchool)} / ${escapeHtml(education.strand)}</div>
+                <div><strong>Year Graduated / GWA / LRN</strong><br/>${escapeHtml(education.gradYear)} / ${escapeHtml(education.gwa)} / ${escapeHtml(education.lrn || 'Not provided')}</div>
+                <div><strong>Academic Honors</strong><br/>${escapeHtml(education.honors || 'None specified')}</div>
+                <div><strong>Father</strong><br/>${escapeHtml(family.fatherName || 'Not provided')} — ${escapeHtml(family.fatherOccupation || 'Not provided')}</div>
+                <div><strong>Mother</strong><br/>${escapeHtml(family.motherName || 'Not provided')} — ${escapeHtml(family.motherOccupation || 'Not provided')}</div>
+                <div><strong>Emergency Contact</strong><br/>${escapeHtml(family.emergencyContactName)} (${escapeHtml(family.emergencyContactRelation)}) — ${escapeHtml(family.emergencyContactPhone)}</div>
+                <div><strong>Household Annual Income</strong><br/>${escapeHtml(family.annualIncome || 'Not provided')}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderStudentPasswordChange() {
+    return `
+      <section class="campus-stage auth-tint">
+        <div class="stage-content">
+          <div class="wizard-container" style="max-width:620px;">
+            <div class="wizard-header"><div><h2>Set Your Student Portal Password</h2><p>Sign-in transition for ${escapeHtml(state.currentUser?.studentNo || 'your official student account')}</p></div><button class="btn btn-outline btn-sm" onclick="window.JOIApp.logout()">Sign Out</button></div>
+            <div class="wizard-body">
+              <div class="alert-banner alert-info"><div>Choose a password with at least 12 characters. Your previous applicant login will be retired after the change succeeds.</div></div>
+              <div class="form-grid">
+                <div class="form-field"><label>New Password</label><input id="student-new-password" type="password" minlength="12" autocomplete="new-password" /></div>
+                <div class="form-field"><label>Confirm New Password</label><input id="student-confirm-password" type="password" minlength="12" autocomplete="new-password" /></div>
+              </div>
+              <button class="btn btn-primary" onclick="window.JOIApp.completeStudentPasswordChange()">Change Password &amp; Continue</button>
             </div>
           </div>
         </div>
@@ -1140,10 +1239,11 @@
     const stu = b.student;
     const assess = b.assessment;
     const totalUnits = b.enrolledSubjects.reduce((acc, s) => acc + (s.intUnits || 0), 0);
+    const activeStudent = ['Unofficially Enrolled', 'Officially Enrolled'].includes(stu.strLifecycleStatus);
 
-    const statusBadgeClass = stu.strEnrollmentStatus.includes('Officially Enrolled')
+    const statusBadgeClass = stu.strLifecycleStatus === 'Officially Enrolled'
       ? 'badge-success'
-      : (stu.strEnrollmentStatus.includes('Conditional') ? 'badge-warning' : 'badge-info');
+      : (activeStudent ? 'badge-info' : 'badge-warning');
 
     const tabs = [
       { id: 'overview', label: 'Dashboard & Schedule' },
@@ -1197,8 +1297,10 @@
           <div class="panel-header">
             <h3>Official Class Schedule, Room &amp; Professor Assignment ${escapeHtml(stu.strSemester)}</h3>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button class="btn btn-outline btn-sm" onclick="window.JOIApp.printRegistrationForm(${stu.lngStudentID}, 'pre-registration')">Print Pre-Registration Form</button>
-              ${Number(stu.ysnDeanPreRegReleased) === 1
+              ${activeStudent
+                ? `<button class="btn btn-outline btn-sm" onclick="window.JOIApp.printRegistrationForm(${stu.lngStudentID}, 'pre-registration')">Print Pre-Registration Form</button>`
+                : ''}
+              ${stu.strLifecycleStatus === 'Officially Enrolled' && Number(stu.ysnDeanPreRegReleased) === 1
                 ? `<button class="btn btn-primary btn-sm" onclick="window.JOIApp.printRegistrationForm(${stu.lngStudentID}, 'official-registration')">Print Official Registration Form</button>`
                 : ''}
             </div>
@@ -1282,7 +1384,7 @@
                       <td>${escapeHtml(s.strSchedule)} &bull; ${escapeHtml(s.strRoom)}</td>
                       <td>${formatPHP(s.intUnits * s.curPerUnitFee + s.curLabFee)}</td>
                       <td>
-                        <button class="btn btn-danger btn-sm" onclick="window.JOIApp.dropSubject(${s.lngLoadID})">Drop</button>
+                        ${activeStudent ? `<button class="btn btn-danger btn-sm" onclick="window.JOIApp.dropSubject(${s.lngLoadID})">Drop</button>` : 'Read-only'}
                       </td>
                     </tr>
                   `).join('')}
@@ -1435,7 +1537,7 @@
                   </tbody>
                 </table>
 
-                <div style="background:#f8fafc;padding:16px;border-radius:10px;border:1px solid #cbd5e1;">
+                ${activeStudent ? `<div style="background:#f8fafc;padding:16px;border-radius:10px;border:1px solid #cbd5e1;">
                   <h4 style="font-size:13.5px;margin-bottom:10px;color:var(--joi-navy-dark);">Submit QR Payment Transaction Receipt</h4>
                   <div class="form-grid">
                     <div class="form-field">
@@ -1462,7 +1564,7 @@
                   <button class="btn btn-primary" onclick="window.JOIApp.submitStudentQRPayment()">
                     Submit QR Payment Receipt for Finance Verification
                   </button>
-                </div>
+                </div>` : '<p>This historical student account is read-only; payment actions are unavailable.</p>'}
               </div>
             </div>
           </div>
@@ -1537,61 +1639,52 @@
         </div>
       `;
     } else if (state.studentTab === 'documents') {
+      const documentCategories = [
+        ['form-138', 'Form 138'],
+        ['good-moral', 'Certificate of Good Moral Character'],
+        ['birth-certificate', 'Birth Certificate']
+      ];
       tabContent = `
         <div class="panel-card">
           <div class="panel-header">
-            <h3>Digital Admission Documents &amp; Registrar Verification Status (FR-002, FR-003)</h3>
+            <h3>Admission Documents &amp; Registrar Verification</h3>
           </div>
           <div class="panel-body">
-            <div class="data-table-wrap" style="margin-bottom:20px;">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Document Type</th>
-                    <th>Digital File Name</th>
-                    <th>Size</th>
-                    <th>Verification Status</th>
-                    <th>Registrar Remarks</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${b.documents.map((d) => `
-                    <tr>
-                      <td><strong>${escapeHtml(d.strDocType)}</strong></td>
-                      <td><code>${escapeHtml(d.strFileName)}</code></td>
-                      <td>${escapeHtml(d.strFileSize)}</td>
-                      <td>
-                        <span class="badge ${d.strStatus === 'Approved' ? 'badge-success' : (d.strStatus === 'Rejected' ? 'badge-danger' : 'badge-warning')}">
-                          ${escapeHtml(d.strStatus)}
-                        </span>
-                      </td>
-                      <td>${escapeHtml(d.strRemarks || 'Queued for review')}</td>
-                    </tr>
-                  `).join('')}
-                </tbody>
-              </table>
+            <p>Upload an actual PDF for each requirement. Rejected files can be replaced; every submission and review remains in history.</p>
+            <div class="form-grid">
+              ${documentCategories.map(([category, label]) => {
+                const submissions = b.documents.filter((document) => document.strDocumentCategory === category)
+                  .sort((a, b) => Number(b.intSubmissionVersion || 0) - Number(a.intSubmissionVersion || 0));
+                const latest = submissions[0];
+                const status = latest?.strStoragePath ? latest.strStatus : 'Not Submitted';
+                const canUpload = activeStudent && (!latest || ['Rejected', 'Not Submitted'].includes(status));
+                return `<section style="background:#f8fafc;padding:16px;border-radius:10px;border:1px solid #cbd5e1;">
+                  <h4>${escapeHtml(label)}</h4>
+                  <p>Status: <span class="badge ${status === 'Approved' ? 'badge-success' : (status === 'Rejected' ? 'badge-danger' : 'badge-warning')}">${escapeHtml(status)}</span></p>
+                  ${latest?.strRemarks ? `<p>Registrar remarks: ${escapeHtml(latest.strRemarks)}</p>` : ''}
+                  ${latest?.strStoragePath ? `<p>Latest file: <a href="${escapeHtml(latest.strFileUrl || '')}" target="_blank" rel="noopener noreferrer">${escapeHtml(latest.strFileName)}</a> &bull; ${escapeHtml(latest.dteUploaded)} &bull; ${escapeHtml(latest.strFileSize)}</p>
+                    <details><summary>Preview latest PDF</summary><iframe title="${escapeHtml(label)} preview" src="${escapeHtml(latest.strFileUrl || '')}" style="width:100%;height:360px;border:0;"></iframe></details>` : '<p>No file submitted. Legacy filename records are not treated as uploaded documents.</p>'}
+                  <label for="stu-doc-file-${category}">Choose PDF file</label>
+                  <input id="stu-doc-file-${category}" type="file" accept="application/pdf,.pdf" onchange="window.JOIApp.previewStudentDocument('${category}',this)" ${canUpload ? '' : 'disabled'} />
+                  <a id="stu-doc-preview-${category}" style="display:none;" target="_blank" rel="noopener noreferrer">Preview selected PDF</a>
+                  <button class="btn btn-primary btn-sm" onclick="window.JOIApp.uploadStudentDocument('${category}')" ${canUpload ? '' : 'disabled'}>${status === 'Rejected' ? 'Replace Rejected PDF' : 'Upload PDF'}</button>
+                </section>`;
+              }).join('')}
             </div>
-
-            <div style="background:#f8fafc;padding:16px;border-radius:10px;border:1px solid #cbd5e1;">
-              <h4 style="font-size:13.5px;margin-bottom:10px;color:var(--joi-navy-dark);">Upload Additional Admission Document (FR-002)</h4>
-              <div class="form-grid">
-                <div class="form-field">
-                  <label>Document Category</label>
-                  <select id="stu-doc-type">
-                    <option value="Form 138 (Report Card)">Form 138 (Report Card)</option>
-                    <option value="Transcript of Records (TOR)">Transcript of Records (TOR)</option>
-                    <option value="Good Moral Certificate">Good Moral Certificate</option>
-                    <option value="PSA Birth Certificate">PSA Birth Certificate</option>
-                    <option value="Medical & Dental Clearance">Medical &amp; Dental Clearance</option>
-                  </select>
-                </div>
-                <div class="form-field">
-                  <label>Digital File Name</label>
-                  <input id="stu-doc-file" type="text" value="${escapeHtml(stu.strLastName)}_Document_2026.pdf" />
-                </div>
-              </div>
-              <button class="btn btn-primary" onclick="window.JOIApp.uploadStudentDocument()">Upload Digital Document</button>
-            </div>
+            <h4 style="margin:20px 0 8px;">All Submissions &amp; Validation History</h4>
+            <div class="data-table-wrap"><table class="data-table">
+              <thead><tr><th>Category / Version</th><th>File</th><th>Uploaded</th><th>Status</th><th>Registrar Remarks</th></tr></thead>
+              <tbody>${b.documents.map((document) => `
+                <tr>
+                  <td>${escapeHtml(document.strDocType)} / v${escapeHtml(document.intSubmissionVersion || '—')}</td>
+                  <td>${document.strFileUrl
+                    ? `<a href="${escapeHtml(document.strFileUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(document.strFileName)}</a>`
+                    : 'Not Submitted — replace this legacy record'}</td>
+                  <td>${escapeHtml(document.dteUploaded)}</td>
+                  <td><span class="badge ${document.strStatus === 'Approved' ? 'badge-success' : (document.strStatus === 'Rejected' ? 'badge-danger' : 'badge-warning')}">${escapeHtml(document.strStatus)}</span></td>
+                  <td>${escapeHtml(document.strRemarks || '—')}</td>
+                </tr>`).join('') || '<tr><td colspan="5">No PDFs have been submitted.</td></tr>'}</tbody>
+            </table></div>
           </div>
         </div>
       `;
@@ -1627,6 +1720,16 @@
               <div class="form-field"><label>Date Enrolled (dtmEnrolled)</label><input readonly value="${escapeHtml(stu.dtmEnrolled)}" /></div>
               <div class="form-field"><label>Last Updated By</label><input readonly value="${escapeHtml(stu.strUpdatedBy)} ${escapeHtml(stu.dtmLastChanged)}" /></div>
             </div>
+          </div>
+        </div>
+        <div class="panel-card">
+          <div class="panel-header"><h3>Account Security</h3></div>
+          <div class="panel-body">
+            <div class="form-grid">
+              <div class="form-field"><label>New Password</label><input id="student-new-password" type="password" minlength="12" autocomplete="new-password" /></div>
+              <div class="form-field"><label>Confirm New Password</label><input id="student-confirm-password" type="password" minlength="12" autocomplete="new-password" /></div>
+            </div>
+            <button class="btn btn-primary" onclick="window.JOIApp.changeStudentPassword()">Change Password</button>
           </div>
         </div>
       `;
@@ -1722,6 +1825,151 @@
   // =========================================================================
   // VIEW 7: SCHOOL ACCESS PORTAL (Strict RBAC & Tab Isolation)
   // =========================================================================
+  function renderRegistrarLifecycleTab(ov) {
+    const activeTab = REGISTRAR_LIFECYCLE_TABS.find((tab) => tab.id === state.staffTab);
+    const page = state.registrarPage;
+    if (!activeTab) return '';
+    const filters = state.registrarFilters;
+    const profile = state.registrarProfile;
+    const student = profile?.bundle?.student;
+    const profileDocuments = profile?.bundle?.documents || [];
+
+    const renderProfile = () => {
+      if (!student) return '';
+      const education = student.jsonEducationalBg || {};
+      const family = student.jsonFamilyInfo || {};
+      return `
+        <div class="panel-card" style="border:2px solid var(--joi-gold);">
+          <div class="panel-header">
+            <h3>Consolidated Student Profile — ${escapeHtml(student.strLastName)}, ${escapeHtml(student.strFirstName)}</h3>
+            <button class="btn btn-outline btn-sm" onclick="window.JOIApp.closeRegistrarProfile()">Close</button>
+          </div>
+          <div class="panel-body">
+            <div class="form-grid">
+              <div><strong>Lifecycle / Admission</strong><br/>${escapeHtml(student.strLifecycleStatus)} / ${escapeHtml(profile.application?.strAdmissionStatus || '—')}</div>
+              <div><strong>Student ID / Application Ref</strong><br/>${escapeHtml(student.strStudentNo)} / ${escapeHtml(profile.application?.strApplicationReference || '—')}</div>
+              <div><strong>Email / Phones</strong><br/>${escapeHtml(student['hypE-mailAddress'])} / ${escapeHtml(student.strTelephone)} / ${escapeHtml(student.strAltTelephone || '—')}</div>
+              <div><strong>Date of Birth</strong><br/>${escapeHtml(student.dtmDOB)}</div>
+              <div><strong>Address</strong><br/>${escapeHtml(student.strAddress1)}, ${escapeHtml(student.strAddress2)}, ${escapeHtml(student.strCity)} ${escapeHtml(student.strPostCode)}</div>
+              <div><strong>Program / Year / Term</strong><br/>${escapeHtml(student.strCourseCode)} / ${escapeHtml(student.intYearLevel)} / ${escapeHtml(student.strSemester)}</div>
+              <div><strong>Last School / Track / Graduation</strong><br/>${escapeHtml(education.highSchool)} / ${escapeHtml(education.strand)} / ${escapeHtml(education.gradYear)}</div>
+              <div><strong>GWA / Honors / LRN</strong><br/>${escapeHtml(education.gwa)} / ${escapeHtml(education.honors || '—')} / ${escapeHtml(education.lrn || '—')}</div>
+              <div><strong>Applicant Classification</strong><br/>${escapeHtml(student.strApplicantClassification)}</div>
+              <div><strong>Father</strong><br/>${escapeHtml(family.fatherName || '—')} — ${escapeHtml(family.fatherOccupation || '—')}</div>
+              <div><strong>Mother</strong><br/>${escapeHtml(family.motherName || '—')} — ${escapeHtml(family.motherOccupation || '—')}</div>
+              <div><strong>Emergency Contact</strong><br/>${escapeHtml(family.emergencyContactName || '—')} (${escapeHtml(family.emergencyContactRelation || '—')}) — ${escapeHtml(family.emergencyContactPhone || '—')}</div>
+              <div><strong>Household Income</strong><br/>${escapeHtml(family.annualIncome || '—')}</div>
+              <div><strong>Registrar Remarks</strong><br/>${escapeHtml(profile.application?.strRegistrarRemarks || '—')}</div>
+            </div>
+            ${profile.requirements ? `
+              <div class="alert-banner ${profile.requirements.canConfirm ? 'alert-info' : 'alert-inc'}" style="margin-top:14px;">
+                <div><strong>Outstanding Enrollment Requirements</strong><br/>${profile.requirements.requirements.length ? profile.requirements.requirements.map(escapeHtml).join('<br/>') : 'All required documents, academic, subject, and financial checks are complete.'}</div>
+              </div>
+            ` : ''}
+            ${profile.lifecycleHistory?.length ? `
+              <h4 style="margin:16px 0 8px;">Lifecycle History</h4>
+              <ul>${profile.lifecycleHistory.map((item) => `<li>${escapeHtml(item.strFromStatus || 'New')} → ${escapeHtml(item.strToStatus)} — ${escapeHtml(item.strReason)} (${escapeHtml(item.dtmChanged)})</li>`).join('')}</ul>
+            ` : ''}
+            <h4 style="margin:16px 0 8px;">Admission Documents &amp; Review History</h4>
+            <div class="data-table-wrap"><table class="data-table">
+              <thead><tr><th>Category / Version</th><th>File</th><th>Uploaded</th><th>Status</th><th>Registrar Remarks</th><th>Review</th></tr></thead>
+              <tbody>
+                ${profileDocuments.map((document) => {
+                  const history = (profile.documentHistory || []).filter((entry) => Number(entry.lngDocID) === Number(document.lngDocID));
+                  return `<tr>
+                    <td>${escapeHtml(document.strDocType)}<br/><small>Version ${escapeHtml(document.intSubmissionVersion || '—')}</small></td>
+                    <td>${document.strFileUrl
+                      ? `<a href="${escapeHtml(document.strFileUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(document.strFileName)}</a><details><summary>Preview PDF</summary><iframe title="${escapeHtml(document.strDocType)} preview" src="${escapeHtml(document.strFileUrl)}" style="width:100%;height:420px;border:0;"></iframe></details>`
+                      : '<span class="badge badge-warning">Not Submitted — resubmission required</span>'}</td>
+                    <td>${escapeHtml(document.dteUploaded || '—')}</td>
+                    <td><span class="badge ${document.strStatus === 'Approved' ? 'badge-success' : (document.strStatus === 'Rejected' ? 'badge-danger' : 'badge-warning')}">${escapeHtml(document.strStatus)}</span></td>
+                    <td>${escapeHtml(document.strRemarks || '—')}<br/><small>${history.map((entry) => `${escapeHtml(entry.strAction)}: ${escapeHtml(entry.strStatus)} — ${escapeHtml(entry.strRemarks || '')}`).join('<br/>')}</small></td>
+                    <td>${document.strStoragePath && ['Pending', 'Rejected'].includes(document.strStatus) ? `
+                      <input id="doc-review-remarks-${document.lngDocID}" type="text" placeholder="Required rejection reason" />
+                      <button class="btn btn-success btn-sm" onclick="window.JOIApp.registrarReviewDoc(${document.lngDocID}, 'Approved')">Approve</button>
+                      <button class="btn btn-danger btn-sm" onclick="window.JOIApp.registrarReviewDoc(${document.lngDocID}, 'Rejected')">Reject</button>
+                    ` : '—'}</td>
+                  </tr>`;
+                }).join('') || '<tr><td colspan="6">No document submissions yet.</td></tr>'}
+              </tbody>
+            </table></div>
+            <h4 style="margin:16px 0 8px;">Enrollment, Financial &amp; Academic History</h4>
+            <p>Outstanding balance: <strong>${formatPHP(student.curOutstandingBalance)}</strong> &bull; Subject loads: ${profile.bundle.enrolledSubjects.length} &bull; Current lifecycle: ${escapeHtml(student.strLifecycleStatus)}</p>
+            ${profile.bundle.payments.map((payment) => `<p>${escapeHtml(payment.strReferenceNo)} — ${formatPHP(payment.curAmount)} — ${escapeHtml(payment.strStatus)} — ${escapeHtml(payment.strRemarks || '')}</p>`).join('')}
+            ${profile.bundle.enrolledSubjects.map((load) => `<p>${escapeHtml(load.strTerm)} — ${escapeHtml(load.strSubjectCode)} ${escapeHtml(load.strSectionName)} — ${escapeHtml(load.strStatus)} / ${escapeHtml(load.strGrade)}</p>`).join('')}
+          </div>
+        </div>
+      `;
+    };
+
+    return `
+      ${renderProfile()}
+      <div class="kpi-grid">
+        ${REGISTRAR_LIFECYCLE_TABS.map((tab) => `
+          <div class="kpi-card"><div class="kpi-label">${escapeHtml(tab.status)}</div><div class="kpi-value">${Number(ov.lifecycleCounts?.[tab.status] || 0)}</div><div class="kpi-sub">Database records</div></div>
+        `).join('')}
+      </div>
+      <div class="panel-card">
+        <div class="panel-header"><h3>${escapeHtml(activeTab.status)} — Student / Applicant Records</h3></div>
+        <div class="panel-body">
+          <div class="form-grid" style="align-items:end;">
+            <div class="form-field"><label>Name / Student ID</label><input value="${escapeHtml(filters.search)}" oninput="window.JOIApp.setRegistrarFilter('search',this.value)" placeholder="Search name or ID" /></div>
+            <div class="form-field"><label>College</label><select onchange="window.JOIApp.setRegistrarFilter('collegeId',this.value);window.JOIApp.setRegistrarFilter('courseId','')"><option value="">All Colleges</option>${ov.colleges.map((college) => `<option value="${college.lngCollegeID}" ${String(filters.collegeId) === String(college.lngCollegeID) ? 'selected' : ''}>${escapeHtml(college.strCollegeName)}</option>`).join('')}</select></div>
+            <div class="form-field"><label>Program</label><select onchange="window.JOIApp.setRegistrarFilter('courseId',this.value)"><option value="">All Programs</option>${ov.courses.filter((course) => !filters.collegeId || String(course.lngCollegeID) === String(filters.collegeId)).map((course) => `<option value="${course.lngCourseID}" ${String(filters.courseId) === String(course.lngCourseID) ? 'selected' : ''}>${escapeHtml(course.strCourseCode)}</option>`).join('')}</select></div>
+            <div class="form-field"><label>Year Level</label><select onchange="window.JOIApp.setRegistrarFilter('yearLevel',this.value)"><option value="">All Years</option>${[1,2,3,4,5,6].map((year) => `<option value="${year}" ${String(filters.yearLevel) === String(year) ? 'selected' : ''}>Year ${year}</option>`).join('')}</select></div>
+            <div class="form-field"><label>Academic Term</label><select onchange="window.JOIApp.setRegistrarFilter('term',this.value)"><option value="">All Terms</option>${[...new Set(ov.students.map((record) => record.strSemester).filter(Boolean))].map((term) => `<option value="${escapeHtml(term)}" ${filters.term === term ? 'selected' : ''}>${escapeHtml(term)}</option>`).join('')}</select></div>
+            <div class="form-field"><label>Section</label><select onchange="window.JOIApp.setRegistrarFilter('sectionId',this.value)"><option value="">All Sections</option>${ov.sections.map((section) => `<option value="${section.lngSectionID}" ${String(filters.sectionId) === String(section.lngSectionID) ? 'selected' : ''}>${escapeHtml(section.strSectionName)} — ${escapeHtml(section.strSubjectCode)}</option>`).join('')}</select></div>
+          </div>
+          <button class="btn btn-primary btn-sm" onclick="window.JOIApp.loadRegistrarPage(1)">Apply Filters</button>
+          ${page ? `<p style="margin:10px 0;color:#475569;">${page.totalCount} record${page.totalCount === 1 ? '' : 's'} &bull; Page ${page.page}</p>` : ''}
+          <div class="data-table-wrap" style="margin-top:10px;"><table class="data-table">
+            <thead><tr><th>Name / ID</th><th>Program / Year</th><th>Section / Term</th><th>Lifecycle / Details</th><th>Record Actions</th></tr></thead>
+            <tbody>
+              ${!page ? '<tr><td colspan="5">Loading records...</td></tr>' : page.records.map(({ student: record, course, application }) => {
+                const loads = ov.subjectLoads.filter((load) => Number(load.lngStudentID) === Number(record.lngStudentID));
+                const studentDocs = ov.documents.filter((doc) => Number(doc.lngStudentID) === Number(record.lngStudentID));
+                const approvedNotes = ov.promissoryNotes.filter((note) => Number(note.lngStudentID) === Number(record.lngStudentID) && note.strStatus === 'Approved');
+                const approvedCoverage = approvedNotes.reduce((sum, note) => sum + Number(note.curCoveredAmount || 0), 0);
+                const financialState = Number(record.curOutstandingBalance || 0) <= approvedCoverage ? 'Cleared' : `Outstanding ${formatPHP(Number(record.curOutstandingBalance || 0) - approvedCoverage)}`;
+                const documentLabels = ['form-138', 'good-moral', 'birth-certificate'].map((category) => {
+                  const latest = studentDocs.filter((doc) => doc.strDocumentCategory === category).sort((a, b) => Number(b.intSubmissionVersion || 0) - Number(a.intSubmissionVersion || 0))[0];
+                  return latest?.strStatus === 'Approved' && latest.strStoragePath ? 'Approved' : (latest?.strStatus === 'Rejected' ? 'Resubmit' : (latest?.strStoragePath ? 'Pending' : 'Not Submitted'));
+                });
+                return `<tr>
+                  <td><strong>${escapeHtml(record.strLastName)}, ${escapeHtml(record.strFirstName)} ${escapeHtml(record.strMiddleName || '')}</strong><br/><code>${escapeHtml(record.strStudentNo)}</code></td>
+                  <td>${escapeHtml(course?.strCourseCode || '—')} / Year ${escapeHtml(record.intYearLevel || '—')}</td>
+                  <td>${loads.map((load) => `${escapeHtml(load.strSectionName || '')} ${escapeHtml(load.strSubjectCode || '')}`).join('<br/>') || 'No subjects'}<br/><small>${escapeHtml(record.strSemester || '')}</small></td>
+                  <td><span class="badge badge-navy">${escapeHtml(record.strLifecycleStatus)}</span><br/><small>${activeTab.status === 'Pending Application' ? `${escapeHtml(application?.strApplicationReference || '')} • ${escapeHtml(application?.strAdmissionStatus || 'Pending')}` : ''}</small>
+                    ${activeTab.status === 'Unofficially Enrolled' ? `<small>Docs: ${documentLabels.map(escapeHtml).join(' / ')}<br/>Subjects: ${loads.length ? 'Enlisted' : 'Outstanding'}<br/>Finance: ${escapeHtml(financialState)}<br/>Reason: ${escapeHtml(record.strLifecycleReason || (documentLabels.some((label) => label !== 'Approved') ? 'Document validation outstanding' : ''))}</small>` : ''}
+                    ${['Dropped','Graduated','Transferred'].includes(activeTab.status) ? `<small>${escapeHtml(record.dtmLifecycleChanged || '')}<br/>${escapeHtml(record.strLifecycleReason || '')}</small>` : ''}
+                  </td>
+                  <td>
+                    <button class="btn btn-outline btn-sm" onclick="window.JOIApp.registrarOpenProfile(${record.lngStudentID})">View Consolidated Profile</button>
+                    ${activeTab.status === 'Pending Application' && application?.lngApplicationID && application.strAdmissionStatus !== 'Rejected' ? `
+                      <textarea id="application-remarks-${application.lngApplicationID}" placeholder="Registrar remarks"></textarea>
+                      <textarea id="application-corrections-${application.lngApplicationID}" placeholder="Correction requirements, one per line (for return)"></textarea>
+                      <input id="application-password-${application.lngApplicationID}" type="password" autocomplete="new-password" placeholder="Optional temporary password; blank generates one" />
+                      <button class="btn btn-success btn-sm" onclick="window.JOIApp.registrarApplicationDecision(${application.lngApplicationID}, 'approve')">Approve &amp; Provision</button>
+                      <button class="btn btn-outline btn-sm" onclick="window.JOIApp.registrarApplicationDecision(${application.lngApplicationID}, 'return')">Return for Correction</button>
+                      <button class="btn btn-danger btn-sm" onclick="window.JOIApp.registrarApplicationDecision(${application.lngApplicationID}, 'reject')">Reject</button>
+                    ` : ''}
+                    ${activeTab.status === 'Unofficially Enrolled' ? `<button class="btn btn-primary btn-sm" onclick="window.JOIApp.registrarConfirmEnrollment(${record.lngStudentID})">Confirm Official Enrollment</button>` : ''}
+                    ${['Officially Enrolled','Unofficially Enrolled'].includes(activeTab.status) ? `
+                      <select id="lifecycle-status-${record.lngStudentID}"><option value="Dropped">Dropped</option><option value="Graduated">Graduated</option><option value="Transferred">Transferred</option></select>
+                      <input id="lifecycle-reason-${record.lngStudentID}" type="text" placeholder="Required reason" />
+                      <button class="btn btn-outline btn-sm" onclick="window.JOIApp.registrarSetLifecycle(${record.lngStudentID}, document.getElementById('lifecycle-status-${record.lngStudentID}').value)">Update Lifecycle</button>
+                    ` : ''}
+                  </td>
+                </tr>`;
+              }).join('') || (page ? '<tr><td colspan="5">No records match this lifecycle status and filter.</td></tr>' : '')}
+            </tbody>
+          </table></div>
+          ${page ? `<div style="display:flex;justify-content:space-between;margin-top:12px;"><button class="btn btn-outline btn-sm" ${page.page <= 1 ? 'disabled' : ''} onclick="window.JOIApp.loadRegistrarPage(${page.page - 1})">Previous</button><button class="btn btn-outline btn-sm" ${page.page * page.pageSize >= page.totalCount ? 'disabled' : ''} onclick="window.JOIApp.loadRegistrarPage(${page.page + 1})">Next</button></div>` : ''}
+        </div>
+      </div>
+    `;
+  }
+
   function renderStaffPortal() {
     const ov = state.staffOverview;
     if (!ov) return `<div style="padding:40px;color:#fff;text-align:center;">Loading Staff Management Console...</div>`;
@@ -1736,7 +1984,9 @@
 
     let content = '';
 
-    if (state.staffTab === 'registrar-documents') {
+    if (REGISTRAR_LIFECYCLE_TABS.some((tab) => tab.id === state.staffTab)) {
+      content = renderRegistrarLifecycleTab(ov);
+    } else if (state.staffTab === 'registrar-documents') {
       content = `
         <div class="kpi-grid">
           <div class="kpi-card">
@@ -1746,7 +1996,7 @@
           </div>
           <div class="kpi-card">
             <div class="kpi-label">Pending Document Reviews</div>
-            <div class="kpi-value" style="color:#b45309;">${ov.documents.filter((d) => d.strStatus === 'Pending Review').length}</div>
+            <div class="kpi-value" style="color:#b45309;">${ov.documents.filter((d) => d.strStatus === 'Pending').length}</div>
             <div class="kpi-sub">Admission Queue</div>
           </div>
           <div class="kpi-card">
@@ -1787,7 +2037,9 @@
                         <small style="color:#64748b;">${escapeHtml(d.strStudentNo)} &bull; ${escapeHtml(d.strEmail)}</small>
                       </td>
                       <td>${escapeHtml(d.strDocType)}</td>
-                      <td><code>${escapeHtml(d.strFileName)}</code></td>
+                      <td>${d.strFileUrl
+                        ? `<a href="${escapeHtml(d.strFileUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(d.strFileName)}</a>`
+                        : '<span class="badge badge-warning">Not Submitted — no stored file</span>'}</td>
                       <td>
                         <span class="badge ${d.strStatus === 'Approved' ? 'badge-success' : (d.strStatus === 'Rejected' ? 'badge-danger' : 'badge-warning')}">
                           ${escapeHtml(d.strStatus)}
@@ -1796,8 +2048,9 @@
                       <td>${escapeHtml(d.strRemarks)}</td>
                       <td>
                         <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                          <button class="btn btn-success btn-sm" onclick="window.JOIApp.registrarReviewDoc(${d.lngDocID}, 'Approved')">Approve</button>
-                          <button class="btn btn-danger btn-sm" onclick="window.JOIApp.registrarReviewDoc(${d.lngDocID}, 'Rejected')">Reject</button>
+                          <input id="doc-review-remarks-${d.lngDocID}" type="text" placeholder="Rejection reason" />
+                          <button class="btn btn-success btn-sm" ${d.strFileUrl ? '' : 'disabled'} onclick="window.JOIApp.registrarReviewDoc(${d.lngDocID}, 'Approved')">Approve</button>
+                          <button class="btn btn-danger btn-sm" ${d.strFileUrl ? '' : 'disabled'} onclick="window.JOIApp.registrarReviewDoc(${d.lngDocID}, 'Rejected')">Reject</button>
                         </div>
                       </td>
                     </tr>
@@ -1844,7 +2097,7 @@
                       </td>
                       <td>
                         <select id="reg-stu-status-${s.lngStudentID}" style="padding:4px 6px;border-radius:4px;border:1px solid #cbd5e1;font-size:12px;">
-                          ${['Applicant', 'Pre-Registered', 'Conditionally Enrolled (INC)', 'Awaiting Payment Verification', 'Officially Enrolled', 'Dropped / Inactive'].map((st) => `
+                          ${['Pre-Registered', 'Conditionally Enrolled (INC)', 'Awaiting Payment Verification'].map((st) => `
                             <option value="${st}" ${s.strEnrollmentStatus === st ? 'selected' : ''}>${st}</option>
                           `).join('')}
                         </select>
@@ -2192,8 +2445,8 @@
           </div>
           <div class="kpi-card">
             <div class="kpi-label">Officially Enrolled Students</div>
-            <div class="kpi-value">${ov.students.filter((s) => s.strEnrollmentStatus.includes('Officially Enrolled')).length}</div>
-            <div class="kpi-sub">Cleared by Finance</div>
+            <div class="kpi-value">${ov.students.filter((s) => s.strLifecycleStatus === 'Officially Enrolled').length}</div>
+            <div class="kpi-sub">Confirmed by Registrar</div>
           </div>
         </div>
 
@@ -2230,7 +2483,7 @@
         <div class="panel-card">
           <div class="panel-header">
             <h3>QR Payment Receipt Verification Queue</h3>
-            <span class="badge badge-success">Verifying Payment Auto-Tags Student as "Officially Enrolled"</span>
+            <span class="badge badge-info">Payment verification does not change lifecycle status; the Registrar confirms enrollment</span>
           </div>
           <div class="panel-body">
             <div class="data-table-wrap">
@@ -2266,7 +2519,7 @@
                       <td>
                         <div style="display:flex;gap:6px;">
                           <button class="btn btn-success btn-sm" onclick="window.JOIApp.financeVerifyPayment(${p.lngPaymentID}, 'Paid / Verified')">
-                            Verify &amp; Tag Enrolled
+                            Verify Payment
                           </button>
                           <button class="btn btn-danger btn-sm" onclick="window.JOIApp.financeVerifyPayment(${p.lngPaymentID}, 'Failed / Rejected')">
                             Reject
@@ -2311,7 +2564,7 @@
                 </div>
               </div>
               <button class="btn btn-primary" onclick="window.JOIApp.financeLogPromissoryNote()">
-                Log Approved Promissory Note &amp; Tag "Officially Enrolled"
+                Log Approved Promissory Note
               </button>
             </div>
 
@@ -2789,6 +3042,8 @@
     const root = document.getElementById('app-root');
     if (!root) return;
     clearPaymentReceiptPreview();
+    Object.values(state.documentPreviewUrls).forEach((url) => URL.revokeObjectURL(url));
+    state.documentPreviewUrls = {};
 
     if (state.view === 'landing') {
       root.innerHTML = renderLandingView();
@@ -2800,6 +3055,10 @@
       root.innerHTML = renderFacultyAuthView();
     } else if (state.view === 'applicant-intake') {
       root.innerHTML = renderApplicantIntakeWizard();
+    } else if (state.view === 'application-status') {
+      root.innerHTML = renderApplicantStatus();
+    } else if (state.view === 'student-password-change') {
+      root.innerHTML = renderStudentPasswordChange();
     } else if (state.view === 'student-portal') {
       root.innerHTML = renderStudentPortal();
     } else if (state.view === 'staff-portal') {
@@ -2847,8 +3106,55 @@
     logout() {
       state.currentUser = null;
       state.studentBundle = null;
+      state.applicantStatus = null;
+      state.registrarPage = null;
+      state.registrarProfile = null;
       navigate('landing');
       showToast('You have been signed out safely.');
+    },
+    async refreshApplicantStatus() {
+      try {
+        state.applicantStatus = await apiFetch('/api/applicant/status');
+        render();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    },
+    async completeStudentPasswordChange() {
+      try {
+        const password = document.getElementById('student-new-password')?.value || '';
+        const confirmation = document.getElementById('student-confirm-password')?.value || '';
+        if (password.length < 12) throw new Error('Choose a password with at least 12 characters.');
+        if (password !== confirmation) throw new Error('The password confirmation does not match.');
+        const response = await apiFetch('/api/student/change-password', {
+          method: 'POST',
+          body: JSON.stringify({ studentId: state.currentUser.studentId, password })
+        });
+        state.currentUser.mustChangePassword = false;
+        await refreshStudentPortal();
+        state.studentTab = 'overview';
+        state.view = 'student-portal';
+        render();
+        showToast(response.message, 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    },
+    async changeStudentPassword() {
+      try {
+        const password = document.getElementById('student-new-password')?.value || '';
+        const confirmation = document.getElementById('student-confirm-password')?.value || '';
+        if (password.length < 12) throw new Error('Choose a password with at least 12 characters.');
+        if (password !== confirmation) throw new Error('The password confirmation does not match.');
+        const response = await apiFetch('/api/student/change-password', {
+          method: 'POST',
+          body: JSON.stringify({ studentId: state.currentUser.studentId, password })
+        });
+        showToast(response.message, 'success');
+        render();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
     },
     printRegistrationForm,
     printSelectedRegistrationForm(formType) {
@@ -2875,21 +3181,11 @@
       saveDraft();
       if (key === 'confirmedReview' || key === 'courseId') render();
     },
-    handleIntakeFileSelect(idx, inputEl) {
-      if (inputEl.files && inputEl.files[0]) {
-        const f = inputEl.files[0];
-        state.intakeDraft.documents[idx].fileName = f.name;
-        state.intakeDraft.documents[idx].fileSize = `${Math.max(100, Math.round(f.size / 1024))} KB`;
-        saveDraft();
-        render();
-        showToast(`Attached digital document: ${f.name}`, 'success');
-      }
-    },
     async submitApplicantIntake() {
       try {
         const d = state.intakeDraft;
         if (!d.confirmedReview) {
-          showToast('Please check if the documents you submitted are correct in order to proceed.', 'error');
+          showToast('Please confirm that your application information is accurate.', 'error');
           return;
         }
         const res = await apiFetch('/api/applicant/apply', {
@@ -2898,26 +3194,20 @@
         });
         localStorage.removeItem(DRAFT_STORAGE_KEY);
         state.intakeDraft = JSON.parse(JSON.stringify(defaultDraft));
-        if (res.requiresEmailConfirmation) {
-          state.view = 'applicants-auth';
-          render();
-          showToast('Application submitted. Check your email to confirm your Supabase Auth account, then sign in.', 'info');
-          return;
-        }
         state.currentUser = {
           token: res.token,
           refreshToken: res.refreshToken,
-          userType: 'student',
+          userType: 'applicant',
           role: 'APPLICANT',
           studentId: res.studentId,
           name: `${d.personal.firstName} ${d.personal.lastName}`,
-          studentNo: res.studentNo
+          studentNo: res.studentNo,
+          applicationReference: res.applicationReference
         };
-        await refreshStudentPortal();
-        state.view = 'student-portal';
-        state.studentTab = 'overview';
+        state.applicantStatus = await apiFetch('/api/applicant/status');
+        state.view = 'application-status';
         render();
-        showToast(`Application ${res.studentNo} submitted! You are now in your Applicant Portal.`, 'success');
+        showToast(`Application ${res.applicationReference} submitted.`, 'success');
       } catch (err) {
         showToast(err.message, 'error');
       }
@@ -3046,17 +3336,22 @@
       image.alt = `${paymentMethod} payment QR code`;
       label.textContent = paymentMethod;
     },
-    async uploadStudentDocument() {
+    async uploadStudentDocument(category) {
       try {
-        const docType = document.getElementById('stu-doc-type').value;
-        const fileName = document.getElementById('stu-doc-file').value;
-        const res = await apiFetch('/api/student/upload-document', {
+        const input = document.getElementById(`stu-doc-file-${category}`);
+        const file = input?.files?.[0];
+        if (!file) throw new Error('Choose a PDF file to upload.');
+        if (file.size > 10 * 1024 * 1024) throw new Error('Admission PDFs must be 10 MB or smaller.');
+        if (file.type && file.type !== 'application/pdf') throw new Error('Choose a PDF document.');
+        const signature = await file.slice(0, 5).text();
+        if (signature !== '%PDF-') throw new Error('The selected file does not contain a valid PDF signature.');
+        const res = await apiFetch(`/api/student/documents/${encodeURIComponent(category)}`, {
           method: 'POST',
-          body: JSON.stringify({
-            studentId: state.currentUser.studentId,
-            docType,
-            fileName
-          })
+          headers: {
+            'Content-Type': 'application/pdf',
+            'X-File-Name': encodeURIComponent(file.name)
+          },
+          body: file
         });
         state.studentBundle = res.bundle;
         render();
@@ -3064,6 +3359,33 @@
       } catch (err) {
         showToast(err.message, 'error');
       }
+    },
+    async previewStudentDocument(category, input) {
+      const file = input.files?.[0];
+      if (!file) return;
+      if ((file.type && file.type !== 'application/pdf') || !file.name.toLowerCase().endsWith('.pdf')) {
+        input.value = '';
+        showToast('Choose a PDF file with a .pdf extension.', 'error');
+        return;
+      }
+      if (!file.size || file.size > 10 * 1024 * 1024) {
+        input.value = '';
+        showToast('Admission PDFs must be between 1 byte and 10 MB.', 'error');
+        return;
+      }
+      if (await file.slice(0, 5).text() !== '%PDF-') {
+        input.value = '';
+        showToast('The selected file does not contain a valid PDF signature.', 'error');
+        return;
+      }
+      const preview = document.getElementById(`stu-doc-preview-${category}`);
+      if (!preview) return;
+      if (state.documentPreviewUrls[category]) URL.revokeObjectURL(state.documentPreviewUrls[category]);
+      const previewUrl = URL.createObjectURL(file);
+      state.documentPreviewUrls[category] = previewUrl;
+      preview.href = previewUrl;
+      preview.textContent = `Preview ${file.name}`;
+      preview.style.display = 'inline-block';
     },
     async submitStudentInquiry() {
       try {
@@ -3086,11 +3408,85 @@
     },
 
     // Staff Portal actions
-    setStaffTab(tabId) {
+    async setStaffTab(tabId) {
       const allowed = ROLE_TABS[state.currentUser?.role] || [];
       if (!allowed.some((t) => t.id === tabId)) return;
       state.staffTab = tabId;
+      const lifecycleTab = REGISTRAR_LIFECYCLE_TABS.find((tab) => tab.id === tabId);
+      state.registrarProfile = null;
+      try {
+        if (lifecycleTab) await loadRegistrarPage(lifecycleTab.status);
+        render();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    },
+    async loadRegistrarPage(page = 1) {
+      try {
+        const tab = REGISTRAR_LIFECYCLE_TABS.find((item) => item.id === state.staffTab);
+        if (!tab) return;
+        await loadRegistrarPage(tab.status, page);
+        render();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    },
+    setRegistrarFilter(key, value) {
+      if (!Object.hasOwn(state.registrarFilters, key)) return;
+      state.registrarFilters[key] = value;
+    },
+    async registrarOpenProfile(studentId) {
+      try {
+        state.registrarProfile = await apiFetch(`/api/registrar/student-profile?studentId=${encodeURIComponent(studentId)}`);
+        render();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    },
+    closeRegistrarProfile() {
+      state.registrarProfile = null;
       render();
+    },
+    async registrarApplicationDecision(applicationId, decision) {
+      try {
+        const remarks = document.getElementById(`application-remarks-${applicationId}`)?.value || '';
+        const correctionsText = document.getElementById(`application-corrections-${applicationId}`)?.value || '';
+        const temporaryPassword = document.getElementById(`application-password-${applicationId}`)?.value || '';
+        const corrections = correctionsText.split('\n').map((item) => item.trim()).filter(Boolean);
+        const response = await apiFetch('/api/registrar/application-decision', {
+          method: 'POST',
+          body: JSON.stringify({ applicationId, decision, remarks, corrections, temporaryPassword })
+        });
+        await refreshStaffPortal();
+        showToast(response.message, 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    },
+    async registrarConfirmEnrollment(studentId) {
+      try {
+        const response = await apiFetch('/api/registrar/confirm-enrollment', {
+          method: 'POST',
+          body: JSON.stringify({ studentId })
+        });
+        await refreshStaffPortal();
+        showToast(response.message, 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    },
+    async registrarSetLifecycle(studentId, status) {
+      try {
+        const reason = document.getElementById(`lifecycle-reason-${studentId}`)?.value || '';
+        const response = await apiFetch('/api/registrar/set-lifecycle', {
+          method: 'POST',
+          body: JSON.stringify({ studentId, status, reason })
+        });
+        await refreshStaffPortal();
+        showToast(response.message, 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
     },
     setMasterListFilter(val) {
       state.masterListSectionFilter = val;
@@ -3102,11 +3498,17 @@
     },
     async registrarReviewDoc(docId, status) {
       try {
+        const studentId = state.registrarProfile?.bundle?.student?.lngStudentID;
+        const remarks = document.getElementById(`doc-review-remarks-${docId}`)?.value || '';
         const res = await apiFetch('/api/registrar/review-document', {
           method: 'POST',
-          body: JSON.stringify({ docId, status })
+          body: JSON.stringify({ docId, status, remarks })
         });
         await refreshStaffPortal();
+        if (studentId) {
+          state.registrarProfile = await apiFetch(`/api/registrar/student-profile?studentId=${encodeURIComponent(studentId)}`);
+          render();
+        }
         showToast(res.message, 'success');
       } catch (err) {
         showToast(err.message, 'error');

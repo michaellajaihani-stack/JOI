@@ -6,11 +6,17 @@ The website's `npm start` command runs the Supabase-backed `J.O.I/server.js`.
 The SQLite database is only used by the one-time migration script below.
 
 1. In the Supabase SQL Editor, run [`J.O.I/supabase_schema.sql`](./J.O.I/supabase_schema.sql).
-   For an existing database, run [`J.O.I/migration-role-overhaul.sql`](./J.O.I/migration-role-overhaul.sql)
-   and then [`J.O.I/migration-college-workflows.sql`](./J.O.I/migration-college-workflows.sql).
+   For an existing database, run [`J.O.I/migration-role-overhaul.sql`](./J.O.I/migration-role-overhaul.sql),
+   [`J.O.I/migration-college-workflows.sql`](./J.O.I/migration-college-workflows.sql), and
+   [`J.O.I/migration-admissions-lifecycle.sql`](./J.O.I/migration-admissions-lifecycle.sql), in that order.
+   The last migration is also required after the canonical schema on a new project; it adds lifecycle RPCs,
+   migrates legacy filename-only document rows to "Not Submitted", and configures the private PDF bucket.
 2. Copy `J.O.I/.env.example` to `J.O.I/.env` and set `SUPABASE_SERVICE_ROLE_KEY`
    to the project's server-only secret. Never use that secret in browser code
-   or commit `.env`.
+   or commit `.env`. Configure `RESEND_API_KEY` and a verified `EMAIL_FROM` for
+   admission credential delivery and rejected-document notifications.
+   `AUTH_LOGIN_DOMAIN` controls the internal Supabase Auth email aliases used for
+   Student-ID sign-in. `MAX_STUDENT_DOCUMENT_BYTES` defaults to 10 MiB.
 3. Preview the local-data import with `npm run migrate:sqlite -- --dry-run`.
 4. After confirming the listed row counts, import with
    `npm run migrate:sqlite -- --apply`. Run this before creating Supabase
@@ -19,7 +25,22 @@ The SQLite database is only used by the one-time migration script below.
 
 In Supabase Authentication settings, add the app URL (`http://localhost:3000`)
 to the allowed redirect URLs and configure email delivery before relying on
-applicant confirmations or staff invitations.
+staff invitations. Applicant accounts are confirmed server-side at submission
+so applicants can immediately use the restricted application-status dashboard.
+The Registrar provisions an official Student-ID login after approval; students
+must change its temporary password before opening the Student Portal.
+
+Admission PDFs are uploaded as actual binary files to the private
+`joi-student-documents` bucket. The backend validates ownership, PDF signature,
+MIME type, and configured size, and issues short-lived signed URLs only to the
+student or authorized Registrar/Admin profile view. Do not make this bucket
+public or grant direct browser access.
+
+Admission approval does not require documents and does not mean official
+enrollment. Registrar lifecycle tabs use database counts, filters, and
+pagination. Official enrollment is a separate Registrar action and is blocked
+until the required PDFs are approved, subjects are assigned, academic clearance
+is satisfied, and financial requirements are cleared.
 
 The sample Dean account uses Employee ID `DEA-2026-001` and email
 `dean@joiacademy.edu.ph`. No default password is committed. To set or rotate
