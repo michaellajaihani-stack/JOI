@@ -6,6 +6,7 @@ The website's `npm start` command runs the Supabase-backed `J.O.I/server.js`.
 The SQLite database is only used by the one-time migration script below.
 
 1. In the Supabase SQL Editor, run [`J.O.I/supabase_schema.sql`](./J.O.I/supabase_schema.sql).
+   For an existing database, also run [`J.O.I/migration-role-overhaul.sql`](./J.O.I/migration-role-overhaul.sql).
 2. Copy `J.O.I/.env.example` to `J.O.I/.env` and set `SUPABASE_SERVICE_ROLE_KEY`
    to the project's server-only secret. Never use that secret in browser code
    or commit `.env`.

@@ -347,7 +347,7 @@ async function getStudentFullBundle(studentId) {
   };
 }
 
-const VALID_STAFF_ROLES = ['ADMIN', 'REGISTRAR', 'FINANCE', 'FACULTY'];
+const VALID_STAFF_ROLES = ['ADMIN', 'REGISTRAR', 'FINANCE', 'FACULTY', 'DEAN'];
 
 const DEFAULT_SYSTEM_CONFIG = {
   lngConfigID: 1,
@@ -498,6 +498,52 @@ async function getStaffOverview(employee) {
           strSchedule: section.strSchedule,
           strRoom: section.strRoom,
           intUnits: section.intUnits,
+          lngFacultyEmpID: section.lngFacultyEmpID,
+          strProfessorName: section.strProfessorName
+        };
+      })
+    };
+  }
+
+  if (role === 'DEAN') {
+    const [students, courses, sections, loads, employees, positions] = await Promise.all([
+      rows('tblStudentInformation', 'lngStudentID'),
+      rows('tblCourseList', 'lngCourseID'),
+      rows('tblSubjectSections', 'lngSectionID'),
+      rows('tblStudentSubjectLoad', 'lngLoadID'),
+      query(supabase.from('tblEmployees').select('lngEmpID,strEmpCode,strEmpName,strEmpEmail,strDepartment,strAccess,ysnActive').order('lngEmpID', { ascending: true })),
+      rows('tblEmpJobPosition', 'lngEmpPositionID')
+    ]);
+    const employeeById = indexBy(employees, 'lngEmpID');
+    const courseById = indexBy(courses, 'lngCourseID');
+    const enrichedSections = await enrichSections(sections, employees, courses);
+    const sectionById = indexBy(enrichedSections, 'lngSectionID');
+    const facultyList = employees
+      .filter((emp) => emp.strAccess === 'FACULTY' && emp.ysnActive !== 0)
+      .map((emp) => ({ lngEmpID: emp.lngEmpID, strEmpName: emp.strEmpName, strDepartment: emp.strDepartment }));
+    const studentById = indexBy(students, 'lngStudentID');
+    return {
+      ...emptyOverview,
+      students: students.map(cleanStudent),
+      courses,
+      sections: enrichedSections,
+      facultyList,
+      positions,
+      employees: employees.map(cleanEmployee),
+      subjectLoads: loads.map((load) => {
+        const student = studentById.get(String(load.lngStudentID)) || {};
+        const section = sectionById.get(String(load.lngSectionID)) || {};
+        return {
+          ...load,
+          strStudentNo: student.strStudentNo,
+          strFirstName: student.strFirstName,
+          strLastName: student.strLastName,
+          strEnrollmentStatus: student.strEnrollmentStatus,
+          strSubjectCode: section.strSubjectCode,
+          strSubjectTitle: section.strSubjectTitle,
+          strSectionName: section.strSectionName,
+          strSchedule: section.strSchedule,
+          strRoom: section.strRoom,
           lngFacultyEmpID: section.lngFacultyEmpID,
           strProfessorName: section.strProfessorName
         };
@@ -731,7 +777,7 @@ async function studentByIdentifier(identifier) {
 }
 
 function empCodePrefix(accessRole) {
-  const map = { ADMIN: 'ADM', REGISTRAR: 'REG', FINANCE: 'FIN', FACULTY: 'FAC' };
+  const map = { ADMIN: 'ADM', REGISTRAR: 'REG', FINANCE: 'FIN', FACULTY: 'FAC', DEAN: 'DEA' };
   return map[String(accessRole || '').toUpperCase()] || 'EMP';
 }
 
@@ -1188,38 +1234,11 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/api/student/enroll-subject' && req.method === 'POST') {
-      const { studentId, sectionId } = await parseBody(req);
-      await requireStudent(req, studentId);
-      const { error } = await supabase.rpc('joi_enroll_subject', {
-        p_student_id: Number(studentId),
-        p_section_id: Number(sectionId)
-      });
-      if (error) {
-        const status = error.code === 'P0001' ? 409 : undefined;
-        throw new HttpError(status || 400, error.message);
-      }
-      const section = await one('tblSubjectSections', 'lngSectionID', sectionId);
-      return sendJson(res, 200, {
-        message: `Successfully added ${section.strSubjectCode} (${section.strSectionName}) to your subject load.`,
-        bundle: await getStudentFullBundle(studentId)
-      });
+      throw new HttpError(403, 'Student self-enlistment is disabled. Contact the Registrar.');
     }
 
     if (pathname === '/api/student/drop-subject' && req.method === 'POST') {
-      const { studentId, loadId } = await parseBody(req);
-      await requireStudent(req, studentId);
-      const { error } = await supabase.rpc('joi_drop_subject', {
-        p_student_id: Number(studentId),
-        p_load_id: Number(loadId)
-      });
-      if (error) {
-        const status = error.code === 'P0001' ? 404 : undefined;
-        throw new HttpError(status || 400, error.message);
-      }
-      return sendJson(res, 200, {
-        message: 'Subject removed from current load.',
-        bundle: await getStudentFullBundle(studentId)
-      });
+      throw new HttpError(403, 'Student self-drops are disabled. Contact the Registrar.');
     }
 
     if (pathname === '/api/student/upload-document' && req.method === 'POST') {
@@ -1311,6 +1330,34 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    if (pathname === '/api/student/promissory-note' && req.method === 'POST') {
+      const { studentId, coveredAmount, agreementTerms, deferredDueDate } = await parseBody(req);
+      const student = await requireStudent(req, studentId);
+      const amount = Number(coveredAmount);
+      if (!Number.isFinite(amount) || amount <= 0) throw new HttpError(400, 'Enter a valid promissory-note amount.');
+      if (!deferredDueDate) throw new HttpError(400, 'Select a deferred due date.');
+      const reference = `PN-JOI-${new Date().getFullYear()}-${crypto.randomInt(100000, 1000000)}`;
+      await insertOne('tblPromissoryNotes', {
+        lngStudentID: student.lngStudentID,
+        strNoteReferenceNo: reference,
+        curCoveredAmount: amount,
+        strAgreementTerms: agreementTerms || 'Student promissory note application',
+        dteDeferredDueDate: deferredDueDate,
+        strStatus: 'Pending',
+        lngLoggedByEmpID: null
+      });
+      await addContact(
+        student.lngStudentID,
+        'Promissory Note Agreement (FR-005)',
+        `Submitted Promissory Note application ${reference} for PHP ${amount.toLocaleString('en-PH', { minimumFractionDigits: 2 })}; pending Finance review.`,
+        null
+      );
+      return sendJson(res, 201, {
+        message: `Promissory Note application ${reference} submitted for Finance review.`,
+        bundle: await getStudentFullBundle(student.lngStudentID)
+      });
+    }
+
     if (pathname === '/api/student/inquiry' && req.method === 'POST') {
       const { studentId, category, message } = await parseBody(req);
       if (!studentId || !message) throw new HttpError(400, 'Please enter your inquiry or concern message.');
@@ -1326,6 +1373,40 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    if (pathname === '/api/payments/webhook' && req.method === 'POST') {
+      const secret = process.env.PAYMENT_PROVIDER_WEBHOOK_SECRET;
+      if (!secret) throw new HttpError(503, 'Payment provider sandbox/configuration is incomplete. Set PAYMENT_PROVIDER_WEBHOOK_SECRET and configure the provider.');
+      const body = await parseBody(req);
+      const signature = String(req.headers['x-joi-signature'] || '');
+      const expected = crypto.createHmac('sha256', secret).update(JSON.stringify(body)).digest('hex');
+      if (
+        !signature ||
+        signature.length !== expected.length ||
+        !crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))
+      ) {
+        throw new HttpError(401, 'Invalid payment webhook signature.');
+      }
+      const reference = String(body.reference || body.referenceNo || '');
+      const amount = Number(body.amount);
+      if (!reference || !Number.isFinite(amount) || amount <= 0) throw new HttpError(400, 'Invalid provider confirmation payload.');
+      const payment = await query(
+        supabase.from('tblPayments').select('*').eq('strReferenceNo', reference).maybeSingle()
+      );
+      if (!payment) throw new HttpError(404, 'Payment reference not found.');
+      if (Number(payment.curAmount).toFixed(2) !== amount.toFixed(2)) {
+        throw new HttpError(400, 'Confirmed amount does not match the transaction record.');
+      }
+      if (payment.strStatus !== 'Paid / Verified') {
+        await updateOne('tblPayments', 'lngPaymentID', payment.lngPaymentID, {
+          strStatus: 'Paid / Verified',
+          strRemarks: 'Confirmed by authenticated payment-provider webhook.',
+          dteVerified: new Date().toISOString()
+        });
+        await recalculateStudentBalance(payment.lngStudentID);
+      }
+      return sendJson(res, 200, { received: true, reference, duplicate: payment.strStatus === 'Paid / Verified' });
+    }
+
     if (pathname === '/api/staff/overview' && req.method === 'GET') {
       const employee = await requireRole(req, VALID_STAFF_ROLES);
       return sendJson(res, 200, overviewForStaffRole(await getStaffOverview(employee), employee));
@@ -1337,11 +1418,20 @@ const server = http.createServer(async (req, res) => {
       if (!['Approved', 'Rejected'].includes(status)) throw new HttpError(400, 'Invalid document review status.');
       const document = await one('tblAdmissionDocuments', 'lngDocID', Number(docId));
       if (!document) throw new HttpError(404, 'Document not found.');
+      if (status === 'Rejected' && !String(remarks || '').trim()) {
+        throw new HttpError(400, 'A rejection reason is required.');
+      }
       await updateOne('tblAdmissionDocuments', 'lngDocID', document.lngDocID, {
         strStatus: status,
         strRemarks: remarks || `Reviewed by Registrar (${status})`,
         lngReviewedByEmpID: employee.lngEmpID,
         dteReviewed: new Date().toISOString()
+      });
+      await insertOne('tblDocumentHistory', {
+        lngDocID: document.lngDocID,
+        strStatus: status,
+        strRemarks: remarks || '',
+        lngActorEmpID: employee.lngEmpID
       });
       const student = await one('tblStudentInformation', 'lngStudentID', document.lngStudentID);
       const pending = await query(
@@ -1631,6 +1721,26 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    if (pathname === '/api/finance/review-promissory-note' && req.method === 'POST') {
+      const employee = await requireRole(req, ['ADMIN', 'FINANCE']);
+      const { noteId, status, remarks = '' } = await parseBody(req);
+      if (!['Approved', 'Rejected'].includes(status)) throw new HttpError(400, 'Invalid promissory-note status.');
+      const note = await one('tblPromissoryNotes', 'lngNoteID', Number(noteId));
+      if (!note) throw new HttpError(404, 'Promissory Note not found.');
+      await updateOne('tblPromissoryNotes', 'lngNoteID', note.lngNoteID, {
+        strStatus: status,
+        strAgreementTerms: `${note.strAgreementTerms}${remarks ? ` | Finance remarks: ${remarks}` : ''}`,
+        lngLoggedByEmpID: employee.lngEmpID
+      });
+      await addContact(
+        note.lngStudentID,
+        'Promissory Note Agreement (FR-005)',
+        `Promissory Note ${note.strNoteReferenceNo} marked ${status} by Finance.${remarks ? ` Remarks: ${remarks}` : ''}`,
+        employee.lngEmpID
+      );
+      return sendJson(res, 200, { message: `Promissory Note ${note.strNoteReferenceNo} marked ${status}.` });
+    }
+
     if (pathname === '/api/finance/promissory-note' && req.method === 'POST') {
       const employee = await requireRole(req, ['ADMIN', 'FINANCE']);
       const { studentId, coveredAmount, agreementTerms, deferredDueDate } = await parseBody(req);
@@ -1639,7 +1749,6 @@ const server = http.createServer(async (req, res) => {
       const reference = `PN-JOI-${new Date().getFullYear()}-${crypto.randomInt(1000, 10000)}`;
       const amount = Number(coveredAmount || student.curOutstandingBalance || 15000);
       const dueDate = deferredDueDate || `${new Date().getFullYear()}-12-15`;
-      const enrollStatus = student.ysnHasINC ? 'Officially Enrolled (Conditional INC)' : 'Officially Enrolled';
       await insertOne('tblPromissoryNotes', {
         lngStudentID: student.lngStudentID,
         strNoteReferenceNo: reference,
@@ -1648,12 +1757,6 @@ const server = http.createServer(async (req, res) => {
         dteDeferredDueDate: dueDate,
         strStatus: 'Approved',
         lngLoggedByEmpID: employee.lngEmpID
-      });
-      await updateOne('tblStudentInformation', 'lngStudentID', student.lngStudentID, {
-        strEnrollmentStatus: enrollStatus,
-        ysnDeanPreRegReleased: 1,
-        dtmLastChanged: new Date().toISOString(),
-        strUpdatedBy: 'FINANCE_PROMISSORY'
       });
       await addContact(
         student.lngStudentID,
@@ -1666,20 +1769,38 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/faculty/encode-grade' && req.method === 'POST') {
       const employee = await requireRole(req, ['ADMIN', 'FACULTY']);
-      const { loadId, grade } = await parseBody(req);
+      const { loadId, grade, action = 'draft', remarks = '' } = await parseBody(req);
       if (!grade) throw new HttpError(400, 'A grade is required.');
+      if (!['draft', 'submit'].includes(action)) throw new HttpError(400, 'Invalid grade action.');
       const load = await one('tblStudentSubjectLoad', 'lngLoadID', Number(loadId));
       if (!load) throw new HttpError(404, 'Subject load entry not found.');
       const section = await one('tblSubjectSections', 'lngSectionID', load.lngSectionID);
       if (employee.strAccess !== 'ADMIN' && Number(section.lngFacultyEmpID) !== Number(employee.lngEmpID)) {
         throw new HttpError(403, 'Faculty can only encode grades for their assigned sections.');
       }
+      if (load.strGradeState === 'Registrar Validated' || load.strGradeState === 'Published') {
+        throw new HttpError(409, 'Published or validated grades can only be corrected through an approved return workflow.');
+      }
+      const nextState = action === 'submit' ? 'Submitted' : 'Draft';
       const isINC = String(grade).toUpperCase().includes('INC');
       const status = isINC ? 'INC' : (grade === 'In Progress' ? 'Enrolled' : 'Completed');
       await updateOne('tblStudentSubjectLoad', 'lngLoadID', load.lngLoadID, {
         strGrade: grade,
         strStatus: status,
+        strGradeState: nextState,
+        strGradeRemarks: remarks || '',
+        lngSubmittedByEmpID: action === 'submit' ? employee.lngEmpID : load.lngSubmittedByEmpID,
+        dtmGradeUpdated: new Date().toISOString(),
         dteEncoded: new Date().toISOString()
+      });
+      await insertOne('tblGradeHistory', {
+        lngLoadID: load.lngLoadID,
+        strOldGrade: load.strGrade,
+        strNewGrade: grade,
+        strFromState: load.strGradeState || 'Draft',
+        strToState: nextState,
+        strRemarks: remarks || '',
+        lngActorEmpID: employee.lngEmpID
       });
       if (isINC) {
         await updateOne('tblStudentInformation', 'lngStudentID', load.lngStudentID, {
@@ -1699,15 +1820,117 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { message: `Grade "${grade}" recorded for ${section.strSubjectCode}.` });
     }
 
+    if (pathname === '/api/dean/assign-faculty' && req.method === 'POST') {
+      const dean = await requireRole(req, ['ADMIN', 'DEAN']);
+      const { sectionId, facultyEmpId } = await parseBody(req);
+      if (!sectionId) throw new HttpError(400, 'A section is required.');
+      const section = await one('tblSubjectSections', 'lngSectionID', Number(sectionId));
+      if (!section) throw new HttpError(404, 'Subject section not found.');
+
+      if (facultyEmpId) {
+        const faculty = await one('tblEmployees', 'lngEmpID', Number(facultyEmpId));
+        if (!faculty || faculty.strAccess !== 'FACULTY' || faculty.ysnActive === 0) {
+          throw new HttpError(400, 'Select an active Faculty account.');
+        }
+        const facultySections = await query(
+          supabase.from('tblSubjectSections')
+            .select('*')
+            .eq('lngFacultyEmpID', faculty.lngEmpID)
+            .neq('lngSectionID', Number(sectionId))
+        );
+        const conflict = facultySections.find((other) =>
+          other.strSchedule === section.strSchedule
+        );
+        if (conflict) {
+          throw new HttpError(409, `Scheduling conflict: ${faculty.strEmpName} is already assigned to ${conflict.strSubjectCode} (${conflict.strSectionName}) at ${conflict.strSchedule}.`);
+        }
+      }
+
+      await updateOne('tblSubjectSections', 'lngSectionID', section.lngSectionID, {
+        lngFacultyEmpID: facultyEmpId ? Number(facultyEmpId) : null
+      });
+      await insertOne('tblAuditLog', {
+        lngActorEmpID: dean.lngEmpID,
+        strActorName: dean.strEmpName,
+        strAction: 'DEAN_ASSIGN_FACULTY',
+        strAffectedTable: 'tblSubjectSections',
+        strAffectedRecord: String(section.lngSectionID),
+        jsonPrevious: { lngFacultyEmpID: section.lngFacultyEmpID },
+        jsonNew: { lngFacultyEmpID: facultyEmpId ? Number(facultyEmpId) : null }
+      });
+      return sendJson(res, 200, { message: facultyEmpId ? 'Faculty assigned successfully.' : 'Faculty assignment removed.' });
+    }
+
+    if (pathname === '/api/dean/grade-review' && req.method === 'POST') {
+      const dean = await requireRole(req, ['ADMIN', 'DEAN']);
+      const { loadId, action, remarks = '' } = await parseBody(req);
+      if (!['approve', 'return'].includes(action)) throw new HttpError(400, 'Invalid grade review action.');
+      const load = await one('tblStudentSubjectLoad', 'lngLoadID', Number(loadId));
+      if (!load) throw new HttpError(404, 'Subject load entry not found.');
+      if (load.strGradeState !== 'Submitted') throw new HttpError(409, 'Only submitted grades can be reviewed.');
+      const nextState = action === 'approve' ? 'Dean Approved' : 'Returned';
+      await updateOne('tblStudentSubjectLoad', 'lngLoadID', load.lngLoadID, {
+        strGradeState: nextState,
+        strGradeRemarks: remarks,
+        lngDeanByEmpID: dean.lngEmpID,
+        dtmGradeUpdated: new Date().toISOString()
+      });
+      await insertOne('tblGradeHistory', {
+        lngLoadID: load.lngLoadID,
+        strOldGrade: load.strGrade,
+        strNewGrade: load.strGrade,
+        strFromState: load.strGradeState,
+        strToState: nextState,
+        strRemarks: remarks,
+        lngActorEmpID: dean.lngEmpID
+      });
+      return sendJson(res, 200, { message: action === 'approve' ? 'Grade approved and forwarded to the Registrar.' : 'Grade returned to Faculty with remarks.' });
+    }
+
+    if (pathname === '/api/registrar/grade-validation' && req.method === 'POST') {
+      const registrar = await requireRole(req, ['ADMIN', 'REGISTRAR']);
+      const { loadId, action, remarks = '' } = await parseBody(req);
+      if (!['publish', 'return'].includes(action)) throw new HttpError(400, 'Invalid grade validation action.');
+      const load = await one('tblStudentSubjectLoad', 'lngLoadID', Number(loadId));
+      if (!load) throw new HttpError(404, 'Subject load entry not found.');
+      if (load.strGradeState !== 'Dean Approved') throw new HttpError(409, 'Only Dean-approved grades can be validated.');
+      const nextState = action === 'publish' ? 'Published' : 'Returned';
+      await updateOne('tblStudentSubjectLoad', 'lngLoadID', load.lngLoadID, {
+        strGradeState: nextState,
+        strGradeRemarks: remarks,
+        lngRegistrarByEmpID: registrar.lngEmpID,
+        dtmGradeUpdated: new Date().toISOString()
+      });
+      await insertOne('tblGradeHistory', {
+        lngLoadID: load.lngLoadID,
+        strOldGrade: load.strGrade,
+        strNewGrade: load.strGrade,
+        strFromState: load.strGradeState,
+        strToState: nextState,
+        strRemarks: remarks,
+        lngActorEmpID: registrar.lngEmpID
+      });
+      return sendJson(res, 200, { message: action === 'publish' ? 'Grade published to the Student Portal.' : 'Grade returned for correction.' });
+    }
+
     if (pathname === '/api/admin/employee' && req.method === 'POST') {
       await requireRole(req, ['ADMIN']);
       const { empId, empCode, empName, email, positionId, accessRole, department, ysnActive } = await parseBody(req);
       if (accessRole && !VALID_STAFF_ROLES.includes(accessRole)) {
-        throw new HttpError(400, 'Invalid access role. Allowed roles: ADMIN, REGISTRAR, FINANCE, FACULTY.');
+        throw new HttpError(400, 'Invalid access role. Allowed roles: ADMIN, REGISTRAR, DEAN, FINANCE, FACULTY.');
       }
       if (empId) {
         const existing = await one('tblEmployees', 'lngEmpID', Number(empId));
         if (!existing) throw new HttpError(404, 'Employee not found.');
+        if (
+          existing.strAccess === 'ADMIN' &&
+          (ysnActive !== undefined && Number(ysnActive) === 0 || accessRole && accessRole !== 'ADMIN')
+        ) {
+          const activeAdmins = await query(
+            supabase.from('tblEmployees').select('lngEmpID').eq('strAccess', 'ADMIN').eq('ysnActive', 1).neq('lngEmpID', existing.lngEmpID)
+          );
+          if (activeAdmins.length === 0) throw new HttpError(409, 'Cannot deactivate or change the last active System Administrator.');
+        }
         const employee = await updateOne('tblEmployees', 'lngEmpID', existing.lngEmpID, {
           strEmpCode: empCode ? String(empCode).trim().toUpperCase() : existing.strEmpCode,
           strEmpName: empName || existing.strEmpName,
@@ -1803,6 +2026,15 @@ const server = http.createServer(async (req, res) => {
         if (action === 'update') {
           if (accessRole && !VALID_STAFF_ROLES.includes(accessRole)) {
             throw new HttpError(400, 'Invalid access role.');
+          }
+          if (
+            employee.strAccess === 'ADMIN' &&
+            ((ysnActive !== undefined && Number(ysnActive) === 0) || (accessRole && accessRole !== 'ADMIN'))
+          ) {
+            const activeAdmins = await query(
+              supabase.from('tblEmployees').select('lngEmpID').eq('strAccess', 'ADMIN').eq('ysnActive', 1).neq('lngEmpID', employee.lngEmpID)
+            );
+            if (activeAdmins.length === 0) throw new HttpError(409, 'Cannot deactivate or change the last active System Administrator.');
           }
           await updateOne('tblEmployees', 'lngEmpID', employee.lngEmpID, {
             strEmpCode: empCode ? String(empCode).trim().toUpperCase() : employee.strEmpCode,

@@ -28,7 +28,7 @@ ALTER TABLE public."tblEmployees"
 
 ALTER TABLE public."tblEmployees"
   ADD CONSTRAINT "tblEmployees_strAccess_check"
-  CHECK ("strAccess" IN ('ADMIN', 'REGISTRAR', 'FINANCE', 'FACULTY'));
+  CHECK ("strAccess" IN ('ADMIN', 'REGISTRAR', 'FINANCE', 'FACULTY', 'DEAN'));
 
 -- 4. Create tblSystemConfig table
 CREATE TABLE IF NOT EXISTS public."tblSystemConfig" (

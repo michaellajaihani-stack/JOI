@@ -76,6 +76,9 @@
     FINANCE: [
       { id: 'finance-payments', label: 'Balances, Payments & Promissory Notes' }
     ],
+    DEAN: [
+      { id: 'dean-workflows', label: 'Faculty, Workloads & Grade Approvals' }
+    ],
     FACULTY: [
       { id: 'faculty-grades', label: 'My Assigned Sections & Grades' }
     ]
@@ -743,7 +746,7 @@
               </div>
             ` : `
               <p class="auth-applicant-notice" style="margin-top:10px;margin-bottom:4px;">
-                Enter your assigned Employee ID first. Your department and role (<strong>ADMIN</strong>, <strong>REGISTRAR</strong>, <strong>FINANCE</strong>, or <strong>FACULTY</strong>) will be auto-detected before credential entry.
+                Enter your assigned Employee ID first. Your department and role (<strong>ADMIN</strong>, <strong>REGISTRAR</strong>, <strong>DEAN</strong>, <strong>FINANCE</strong>, or <strong>FACULTY</strong>) will be auto-detected before credential entry.
               </p>
             `}
 
@@ -1138,7 +1141,6 @@
 
     const tabs = [
       { id: 'overview', label: 'Dashboard & Schedule' },
-      { id: 'courses', label: `Course Selection & Advising ${totalUnits}/24 Units` },
       { id: 'payments', label: 'Online QR Payment & Promissory Note' },
       { id: 'documents', label: `Admission Documents ${b.documents.length}` },
       { id: 'profile', label: 'Student Profile' },
@@ -1193,7 +1195,6 @@
               ${Number(stu.ysnDeanPreRegReleased) === 1
                 ? `<button class="btn btn-primary btn-sm" onclick="window.JOIApp.printRegistrationForm(${stu.lngStudentID}, 'official-registration')">Print Official Registration Form</button>`
                 : ''}
-              <button class="btn btn-primary btn-sm" onclick="window.JOIApp.setStudentTab('courses')">Modify Subject Load</button>
             </div>
           </div>
           <div class="panel-body">
@@ -1213,7 +1214,7 @@
                 </thead>
                 <tbody>
                   ${b.enrolledSubjects.length === 0 ? `
-                    <tr><td colspan="8" style="text-align:center;color:#64748b;padding:24px;">No subjects selected yet. Go to <strong>Course Selection &amp; Advising</strong> to add subjects.</td></tr>
+                    <tr><td colspan="8" style="text-align:center;color:#64748b;padding:24px;">No subjects are assigned by the Registrar.</td></tr>
                   ` : b.enrolledSubjects.map((s) => `
                     <tr>
                       <td><strong>${escapeHtml(s.strSubjectCode)}</strong></td>
@@ -2431,7 +2432,8 @@
                             <option value="3.00">3.00 Passed</option>
                             <option value="INC">INC Incomplete</option>
                           </select>
-                          <button class="btn btn-primary btn-sm" onclick="window.JOIApp.facultySaveGrade(${l.lngLoadID})">Save Grade</button>
+                          <button class="btn btn-outline btn-sm" onclick="window.JOIApp.facultySaveGrade(${l.lngLoadID}, 'draft')">Save Draft</button>
+                          <button class="btn btn-primary btn-sm" onclick="window.JOIApp.facultySaveGrade(${l.lngLoadID}, 'submit')">Submit to Dean</button>
                         </div>
                       </td>
                       ${u.role === 'FACULTY' ? `<td>
@@ -2442,6 +2444,60 @@
                       </td>` : ''}
                     </tr>
                   `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `;
+    } else if (state.staffTab === 'dean-workflows') {
+      content = `
+        <div class="panel-card">
+          <div class="panel-header"><h3>Faculty Assignments &amp; Workloads</h3></div>
+          <div class="panel-body">
+            <div class="data-table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Subject / Section</th><th>Schedule</th><th>Assigned Faculty</th><th>Action</th></tr></thead>
+                <tbody>
+                  ${ov.sections.map((s) => `
+                    <tr>
+                      <td><strong>${escapeHtml(s.strSubjectCode)}</strong><br/>${escapeHtml(s.strSubjectTitle)} &mdash; ${escapeHtml(s.strSectionName)}</td>
+                      <td>${escapeHtml(s.strSchedule)}<br/><small>${escapeHtml(s.strRoom)}</small></td>
+                      <td>${escapeHtml(s.strProfessorName || 'TBA')}</td>
+                      <td>
+                        <select id="dean-faculty-${s.lngSectionID}" style="min-width:180px;">
+                          <option value="">Unassigned</option>
+                          ${ov.facultyList.map((f) => `<option value="${f.lngEmpID}" ${Number(s.lngFacultyEmpID) === Number(f.lngEmpID) ? 'selected' : ''}>${escapeHtml(f.strEmpName)}</option>`).join('')}
+                        </select>
+                        <button class="btn btn-primary btn-sm" style="margin-left:6px;" onclick="window.JOIApp.deanAssignFaculty(${s.lngSectionID})">Assign</button>
+                      </td>
+                    </tr>
+                  `).join('') || '<tr><td colspan="4" style="text-align:center;">No subject sections found.</td></tr>'}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <div class="panel-card">
+          <div class="panel-header"><h3>Submitted Grade Approvals</h3></div>
+          <div class="panel-body">
+            <div class="data-table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Student</th><th>Subject</th><th>Grade</th><th>Status</th><th>Remarks / Action</th></tr></thead>
+                <tbody>
+                  ${ov.subjectLoads.filter((l) => l.strGradeState === 'Submitted' || l.strGradeState === 'Returned').map((l) => `
+                    <tr>
+                      <td>${escapeHtml(l.strStudentNo)}<br/><strong>${escapeHtml(l.strLastName)}, ${escapeHtml(l.strFirstName)}</strong></td>
+                      <td>${escapeHtml(l.strSubjectCode)} (${escapeHtml(l.strSectionName)})</td>
+                      <td><strong>${escapeHtml(l.strGrade)}</strong></td>
+                      <td><span class="badge badge-warning">${escapeHtml(l.strGradeState)}</span></td>
+                      <td>
+                        <input id="dean-grade-remarks-${l.lngLoadID}" value="${escapeHtml(l.strGradeRemarks || '')}" style="width:180px;" />
+                        <button class="btn btn-primary btn-sm" onclick="window.JOIApp.deanReviewGrade(${l.lngLoadID}, 'approve')">Approve</button>
+                        <button class="btn btn-outline btn-sm" onclick="window.JOIApp.deanReviewGrade(${l.lngLoadID}, 'return')">Return</button>
+                      </td>
+                    </tr>
+                  `).join('') || '<tr><td colspan="5" style="text-align:center;">No submitted grades require review.</td></tr>'}
                 </tbody>
               </table>
             </div>
@@ -2516,7 +2572,7 @@
                       <td><small>${escapeHtml(e.strEmpEmail || 'N/A')}</small></td>
                       <td>
                         <select id="adm-role-${e.lngEmpID}" style="padding:4px 6px;border:1px solid #cbd5e1;border-radius:4px;font-size:12px;">
-                          ${['ADMIN', 'REGISTRAR', 'FINANCE', 'FACULTY'].map((r) => `
+                          ${['ADMIN', 'REGISTRAR', 'DEAN', 'FINANCE', 'FACULTY'].map((r) => `
                             <option value="${r}" ${e.strAccess === r ? 'selected' : ''}>${r}</option>
                           `).join('')}
                         </select>
@@ -2565,6 +2621,7 @@
                   <select id="adm-emp-role">
                     <option value="FACULTY">FACULTY</option>
                     <option value="REGISTRAR">REGISTRAR</option>
+                    <option value="DEAN">DEAN</option>
                     <option value="FINANCE">FINANCE</option>
                     <option value="ADMIN">ADMIN</option>
                   </select>
@@ -3180,13 +3237,40 @@
         showToast(err.message, 'error');
       }
     },
-    async facultySaveGrade(loadId) {
+    async facultySaveGrade(loadId, action = 'draft') {
       try {
         const sel = document.getElementById(`grade-sel-${loadId}`);
         const grade = sel ? sel.value : '1.25';
         const res = await apiFetch('/api/faculty/encode-grade', {
           method: 'POST',
-          body: JSON.stringify({ loadId, grade })
+          body: JSON.stringify({ loadId, grade, action })
+        });
+        await refreshStaffPortal();
+        showToast(res.message, 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    },
+    async deanAssignFaculty(sectionId) {
+      try {
+        const select = document.getElementById(`dean-faculty-${sectionId}`);
+        const facultyEmpId = select ? select.value : '';
+        const res = await apiFetch('/api/dean/assign-faculty', {
+          method: 'POST',
+          body: JSON.stringify({ sectionId, facultyEmpId: facultyEmpId ? Number(facultyEmpId) : null })
+        });
+        await refreshStaffPortal();
+        showToast(res.message, 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    },
+    async deanReviewGrade(loadId, action) {
+      try {
+        const remarks = document.getElementById(`dean-grade-remarks-${loadId}`)?.value || '';
+        const res = await apiFetch('/api/dean/grade-review', {
+          method: 'POST',
+          body: JSON.stringify({ loadId, action, remarks })
         });
         await refreshStaffPortal();
         showToast(res.message, 'success');
