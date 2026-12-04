@@ -6,7 +6,8 @@ The website's `npm start` command runs the Supabase-backed `J.O.I/server.js`.
 The SQLite database is only used by the one-time migration script below.
 
 1. In the Supabase SQL Editor, run [`J.O.I/supabase_schema.sql`](./J.O.I/supabase_schema.sql).
-   For an existing database, also run [`J.O.I/migration-role-overhaul.sql`](./J.O.I/migration-role-overhaul.sql).
+   For an existing database, run [`J.O.I/migration-role-overhaul.sql`](./J.O.I/migration-role-overhaul.sql)
+   and then [`J.O.I/migration-college-workflows.sql`](./J.O.I/migration-college-workflows.sql).
 2. Copy `J.O.I/.env.example` to `J.O.I/.env` and set `SUPABASE_SERVICE_ROLE_KEY`
    to the project's server-only secret. Never use that secret in browser code
    or commit `.env`.
@@ -35,6 +36,24 @@ operations are performed by the server with its service-role key. Student and
 employee sign-in uses Supabase Auth; the matching profile row must have a
 Supabase Auth account linked by `authUserId`. Staff profiles also need a unique
 `strEmpEmail`.
+
+### College staff and grade windows
+
+The college-workflows migration creates the four core colleges, associates the
+listed programs with their college, adds sample subject offerings, and enables
+per-college Dean-managed grade-submission windows. Existing installations can
+provision the four Deans and eight Faculty sample profiles with
+`npm run seed:staff -- --rotate-college-sample-passwords` from `J.O.I`. The
+seeder prints each sample employee code, email, and generated password once in
+the terminal; keep that output private and share credentials securely. This
+option rotates passwords for the sample Dean and Faculty accounts.
+
+The Registrar/Admin Colleges & Staff tab can move active Faculty between
+colleges. Moving a Faculty account releases any assignments to sections in a
+different college so that the destination Dean can assign them again. Deans
+assign only active Faculty in their own college and set the opening time and
+exclusive deadline for grade submissions; Faculty can continue saving drafts
+outside that window.
 
 ### First staff account
 

@@ -53,44 +53,119 @@ const SAMPLE_STAFF = [
     strEmpName: 'Dr. Elena Marquez',
     strEmpEmail: 'dean@joiacademy.edu.ph',
     password: securePassword('SEED_DEAN_PASSWORD'),
-    strDepartment: 'Office of the Academic Dean',
-    positionName: 'Department Dean'
+    strDepartment: 'Tech & Engineering',
+    positionName: 'Department Dean',
+    collegeCode: 'TECH'
+  },
+  {
+    strAccess: 'DEAN',
+    strEmpCode: 'DEA-BUS-001',
+    strEmpName: 'Dr. Victoria Navarro',
+    strEmpEmail: 'dean.business@joiacademy.edu.ph',
+    password: securePassword('SEED_DEAN_BUSINESS_PASSWORD'),
+    strDepartment: 'Business & Management',
+    positionName: 'Department Dean',
+    collegeCode: 'BUS'
+  },
+  {
+    strAccess: 'DEAN',
+    strEmpCode: 'DEA-AHS-001',
+    strEmpName: 'Dr. Nina Villanueva',
+    strEmpEmail: 'dean.health@joiacademy.edu.ph',
+    password: securePassword('SEED_DEAN_HEALTH_PASSWORD'),
+    strDepartment: 'Allied Health & Sciences',
+    positionName: 'Department Dean',
+    collegeCode: 'AHS'
+  },
+  {
+    strAccess: 'DEAN',
+    strEmpCode: 'DEA-APE-001',
+    strEmpName: 'Dr. Mateo Salazar',
+    strEmpEmail: 'dean.arts@joiacademy.edu.ph',
+    password: securePassword('SEED_DEAN_ARTS_PASSWORD'),
+    strDepartment: 'Arts, Public Safety & Education',
+    positionName: 'Department Dean',
+    collegeCode: 'APE'
   },
   {
     strAccess: 'FACULTY',
     strEmpCode: 'FAC-2026-001',
     strEmpName: 'Prof. Gabriel Reyes',
-    strEmpEmail: 'science.faculty@joiacademy.edu.ph',
-    password: securePassword('SEED_SCIENCE_FACULTY_PASSWORD'),
-    strDepartment: 'College of Computing & Information Sciences',
-    positionName: 'College Professor / Faculty'
+    strEmpEmail: 'faculty@joiacademy.edu.ph',
+    password: securePassword('SEED_TECH_FACULTY_1_PASSWORD'),
+    strDepartment: 'Tech & Engineering',
+    positionName: 'College Professor / Faculty',
+    collegeCode: 'TECH'
+  },
+  {
+    strAccess: 'FACULTY',
+    strEmpCode: 'FAC-TECH-002',
+    strEmpName: 'Prof. Lucas Ortiz',
+    strEmpEmail: 'faculty.tech2@joiacademy.edu.ph',
+    password: securePassword('SEED_TECH_FACULTY_2_PASSWORD'),
+    strDepartment: 'Tech & Engineering',
+    positionName: 'College Professor / Faculty',
+    collegeCode: 'TECH'
   },
   {
     strAccess: 'FACULTY',
     strEmpCode: 'FAC-2026-002',
     strEmpName: 'Prof. Amanda Cruz',
     strEmpEmail: 'mathematics.faculty@joiacademy.edu.ph',
-    password: securePassword('SEED_MATH_FACULTY_PASSWORD'),
-    strDepartment: 'Department of Mathematics',
-    positionName: 'College Professor / Faculty'
+    password: securePassword('SEED_BUS_FACULTY_1_PASSWORD'),
+    strDepartment: 'Business & Management',
+    positionName: 'College Professor / Faculty',
+    collegeCode: 'BUS'
+  },
+  {
+    strAccess: 'FACULTY',
+    strEmpCode: 'FAC-BUS-002',
+    strEmpName: 'Prof. Daniel Flores',
+    strEmpEmail: 'faculty.business2@joiacademy.edu.ph',
+    password: securePassword('SEED_BUS_FACULTY_2_PASSWORD'),
+    strDepartment: 'Business & Management',
+    positionName: 'College Professor / Faculty',
+    collegeCode: 'BUS'
   },
   {
     strAccess: 'FACULTY',
     strEmpCode: 'FAC-2026-003',
     strEmpName: 'Prof. Lorenzo Garcia',
     strEmpEmail: 'humanities.faculty@joiacademy.edu.ph',
-    password: securePassword('SEED_HUMANITIES_FACULTY_PASSWORD'),
-    strDepartment: 'Department of Humanities',
-    positionName: 'College Professor / Faculty'
+    password: securePassword('SEED_HEALTH_FACULTY_1_PASSWORD'),
+    strDepartment: 'Allied Health & Sciences',
+    positionName: 'College Professor / Faculty',
+    collegeCode: 'AHS'
+  },
+  {
+    strAccess: 'FACULTY',
+    strEmpCode: 'FAC-AHS-002',
+    strEmpName: 'Prof. Camille Santos',
+    strEmpEmail: 'faculty.health2@joiacademy.edu.ph',
+    password: securePassword('SEED_HEALTH_FACULTY_2_PASSWORD'),
+    strDepartment: 'Allied Health & Sciences',
+    positionName: 'College Professor / Faculty',
+    collegeCode: 'AHS'
   },
   {
     strAccess: 'FACULTY',
     strEmpCode: 'FAC-2026-004',
     strEmpName: 'Prof. Sofia Mendoza',
     strEmpEmail: 'general.faculty@joiacademy.edu.ph',
-    password: securePassword('SEED_GENERAL_FACULTY_PASSWORD'),
-    strDepartment: 'Department of General Education',
-    positionName: 'College Professor / Faculty'
+    password: securePassword('SEED_ARTS_FACULTY_1_PASSWORD'),
+    strDepartment: 'Arts, Public Safety & Education',
+    positionName: 'College Professor / Faculty',
+    collegeCode: 'APE'
+  },
+  {
+    strAccess: 'FACULTY',
+    strEmpCode: 'FAC-APE-002',
+    strEmpName: 'Prof. Adrian Reyes',
+    strEmpEmail: 'faculty.arts2@joiacademy.edu.ph',
+    password: securePassword('SEED_ARTS_FACULTY_2_PASSWORD'),
+    strDepartment: 'Arts, Public Safety & Education',
+    positionName: 'College Professor / Faculty',
+    collegeCode: 'APE'
   }
 ];
 
@@ -120,6 +195,30 @@ async function ensurePositions() {
   return byName;
 }
 
+async function ensureColleges() {
+  const defaults = [
+    { code: 'TECH', name: 'Tech & Engineering' },
+    { code: 'BUS', name: 'Business & Management' },
+    { code: 'AHS', name: 'Allied Health & Sciences' },
+    { code: 'APE', name: 'Arts, Public Safety & Education' }
+  ];
+  const { data: existing, error } = await supabase.from('tblColleges').select('lngCollegeID,strCollegeCode');
+  if (error) throw error;
+
+  const byCode = new Map(existing.map((college) => [college.strCollegeCode, college.lngCollegeID]));
+  for (const college of defaults) {
+    if (byCode.has(college.code)) continue;
+    const { data, error: insertError } = await supabase
+      .from('tblColleges')
+      .insert({ strCollegeCode: college.code, strCollegeName: college.name })
+      .select('lngCollegeID')
+      .single();
+    if (insertError) throw insertError;
+    byCode.set(college.code, data.lngCollegeID);
+  }
+  return byCode;
+}
+
 async function listAllAuthUsers() {
   const users = [];
   let page = 1;
@@ -136,31 +235,33 @@ async function listAllAuthUsers() {
 async function ensureAuthUser(staff, existingUsers) {
   const emailLower = staff.strEmpEmail.toLowerCase();
   const existing = existingUsers.find((u) => String(u.email || '').toLowerCase() === emailLower);
+  const rotateCredential = process.argv.includes('--rotate-college-sample-passwords')
+    && ['DEAN', 'FACULTY'].includes(staff.strAccess);
   if (existing) {
-    if (staff.strAccess === 'DEAN' && process.env.SEED_DEAN_PASSWORD) {
-      if (process.env.SEED_DEAN_PASSWORD.length < 12) {
-        throw new Error('SEED_DEAN_PASSWORD must be at least 12 characters long.');
-      }
+    if (rotateCredential) {
+      if (staff.password.length < 12) throw new Error(`Password for ${staff.strEmpEmail} must be at least 12 characters long.`);
       const { error } = await supabase.auth.admin.updateUserById(existing.id, {
-        password: process.env.SEED_DEAN_PASSWORD
+        password: staff.password,
+        user_metadata: { full_name: staff.strEmpName, role: staff.strAccess, college: staff.strDepartment }
       });
       if (error) throw error;
-      console.log(`  [CREDENTIAL] ${staff.strEmpCode} / ${staff.strEmpEmail}: ${process.env.SEED_DEAN_PASSWORD}`);
+      console.log(`  [CREDENTIAL] ${staff.strEmpCode} / ${staff.strEmpEmail}: ${staff.password}`);
     }
     return existing.id;
   }
+  if (staff.password.length < 12) throw new Error(`Password for ${staff.strEmpEmail} must be at least 12 characters long.`);
   const { data, error } = await supabase.auth.admin.createUser({
     email: staff.strEmpEmail,
     password: staff.password,
     email_confirm: true,
-    user_metadata: { full_name: staff.strEmpName, role: staff.strAccess }
+    user_metadata: { full_name: staff.strEmpName, role: staff.strAccess, college: staff.strDepartment }
   });
   if (error || !data.user) throw error || new Error(`Failed to create auth user for ${staff.strEmpEmail}`);
   console.log(`  [CREDENTIAL] ${staff.strEmpCode} / ${staff.strEmpEmail}: ${staff.password}`);
   return data.user.id;
 }
 
-async function upsertEmployee(staff, authUserId, positionId) {
+async function upsertEmployee(staff, authUserId, positionId, collegeId) {
   const { data: existing, error: findErr } = await supabase
     .from('tblEmployees')
     .select('*')
@@ -176,7 +277,8 @@ async function upsertEmployee(staff, authUserId, positionId) {
     lngEmpPositionID: positionId,
     strAccess: staff.strAccess,
     strDepartment: staff.strDepartment,
-    ysnActive: 1
+    lngCollegeID: collegeId || null,
+    ysnActive: existing?.ysnActive ?? 1
   };
 
   const writeOp = async (payload) => {
@@ -204,127 +306,27 @@ async function upsertEmployee(staff, authUserId, positionId) {
   return data;
 }
 
-async function ensureFacultySections(facultyEmpId) {
-  const { data: existingSections, error: secErr } = await supabase
-    .from('tblSubjectSections')
-    .select('*')
-    .eq('lngFacultyEmpID', facultyEmpId);
-  if (secErr) throw secErr;
-  if (existingSections && existingSections.length >= 2) {
-    return existingSections;
-  }
-
-  const { data: courses, error: courseErr } = await supabase
-    .from('tblCourseList')
-    .select('lngCourseID,strCourseCode')
-    .order('lngCourseID', { ascending: true });
-  if (courseErr) throw courseErr;
-
-  let courseId = courses?.[0]?.lngCourseID;
-  if (!courseId) {
-    const { data: createdCourse, error: cErr } = await supabase
-      .from('tblCourseList')
-      .insert({
-        strCourseCode: 'BSCS',
-        strCourseDescription: 'Bachelor of Science in Computer Science',
-        curCourseCost: 42000.0,
-        intCourseDurationYears: 4
-      })
-      .select('lngCourseID')
-      .single();
-    if (cErr) throw cErr;
-    courseId = createdCourse.lngCourseID;
-  }
-
-  const sampleSections = [
-    {
-      lngCourseID: courseId,
-      strSubjectCode: 'CS 301',
-      strSubjectTitle: 'Algorithms & Complexity',
-      intUnits: 3,
-      strSectionName: 'BSCS 3-1',
-      strSchedule: 'MWF 09:00 AM - 10:00 AM',
-      strRoom: 'Salcedo Hall 302',
-      lngFacultyEmpID: facultyEmpId,
-      strPrerequisiteCode: 'NONE',
-      intMaxCapacity: 35,
-      intEnrolledCount: 0,
-      curPerUnitFee: 1850,
-      curLabFee: 0
-    },
-    {
-      lngCourseID: courseId,
-      strSubjectCode: 'CS 302',
-      strSubjectTitle: 'Database Management Systems',
-      intUnits: 3,
-      strSectionName: 'BSCS 3-1',
-      strSchedule: 'TTH 01:00 PM - 02:30 PM',
-      strRoom: 'CompLab 204',
-      lngFacultyEmpID: facultyEmpId,
-      strPrerequisiteCode: 'NONE',
-      intMaxCapacity: 35,
-      intEnrolledCount: 0,
-      curPerUnitFee: 1850,
-      curLabFee: 1200
-    },
-    {
-      lngCourseID: courseId,
-      strSubjectCode: 'CS 305',
-      strSubjectTitle: 'Software Engineering I',
-      intUnits: 3,
-      strSectionName: 'BSCS 3-2',
-      strSchedule: 'MWF 01:00 PM - 02:00 PM',
-      strRoom: 'Salcedo Hall 305',
-      lngFacultyEmpID: facultyEmpId,
-      strPrerequisiteCode: 'NONE',
-      intMaxCapacity: 35,
-      intEnrolledCount: 0,
-      curPerUnitFee: 1850,
-      curLabFee: 0
-    }
-  ];
-
-  const inserted = [];
-  for (const sec of sampleSections) {
-    const already = (existingSections || []).find(
-      (s) => s.strSubjectCode === sec.strSubjectCode && s.strSectionName === sec.strSectionName
-    );
-    if (already) {
-      inserted.push(already);
-      continue;
-    }
-    const { data, error } = await supabase
-      .from('tblSubjectSections')
-      .insert(sec)
-      .select('*')
-      .single();
-    if (error) throw error;
-    inserted.push(data);
-  }
-  return inserted;
-}
-
 async function main() {
   console.log('Seeding J.O.I Academy sample staff accounts...');
   const positionByName = await ensurePositions();
+  const collegeByCode = await ensureColleges();
   const existingUsers = await listAllAuthUsers();
 
-  const facultyIds = [];
   for (const staff of SAMPLE_STAFF) {
+    const collegeId = staff.collegeCode ? collegeByCode.get(staff.collegeCode) : null;
+    if (['DEAN', 'FACULTY'].includes(staff.strAccess) && !collegeId) {
+      throw new Error(`Missing college mapping for ${staff.strEmpEmail} (${staff.collegeCode}).`);
+    }
     const authUserId = await ensureAuthUser(staff, existingUsers);
     const positionId = positionByName.get(staff.positionName);
-    const employee = await upsertEmployee(staff, authUserId, positionId);
-    if (staff.strAccess === 'FACULTY') {
-      facultyIds.push(employee.lngEmpID);
-    }
+    const employee = await upsertEmployee(staff, authUserId, positionId, collegeId);
     console.log(`  [OK] ${staff.strAccess} -> ${staff.strEmpCode} (${staff.strEmpEmail}) | lngEmpID=${employee.lngEmpID}`);
   }
-
-  for (const facultyEmpId of facultyIds) {
-    const sections = await ensureFacultySections(facultyEmpId);
-    console.log(`  [OK] Faculty sections assigned to lngEmpID=${facultyEmpId}: ${sections.length} section(s).`);
+  if (process.argv.includes('--rotate-college-sample-passwords')) {
+    console.log('College Dean and Faculty sample credentials were rotated; share terminal output privately.');
+  } else {
+    console.log('Run with --rotate-college-sample-passwords to issue and print credentials for existing sample Dean and Faculty accounts.');
   }
-
   console.log('Staff sample seeding complete.');
 }
 

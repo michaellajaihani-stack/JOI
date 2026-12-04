@@ -191,6 +191,17 @@ function cleanEmployee(employee) {
   return safeEmployee;
 }
 
+async function moveFacultyCollege(employeeId, collegeId, actorId) {
+  const { error } = await supabase.rpc('joi_move_faculty_college', {
+    p_employee_id: Number(employeeId),
+    p_college_id: Number(collegeId),
+    p_actor_id: Number(actorId)
+  });
+  if (error) {
+    throw new HttpError(error.code === 'P0001' ? 409 : 400, error.message);
+  }
+}
+
 function indexBy(records, key) {
   return new Map(records.map((record) => [String(record[key]), record]));
 }
@@ -388,6 +399,9 @@ async function getStaffOverview(employee) {
     promissoryNotes: [],
     contacts: [],
     employees: [],
+    colleges: [],
+    college: null,
+    gradeWindow: null,
     facultyList: [],
     positions: [],
     contactTypes: [],
@@ -440,17 +454,28 @@ async function getStaffOverview(employee) {
   }
 
   if (role === 'FACULTY') {
-    const [assignedSections, courses] = await Promise.all([
+    const [assignedSections, allCourses, college, gradeWindow] = await Promise.all([
       query(
         supabase.from('tblSubjectSections')
           .select('*')
           .eq('lngFacultyEmpID', employee.lngEmpID)
           .order('lngSectionID', { ascending: true })
       ),
-      rows('tblCourseList', 'lngCourseID')
+      rows('tblCourseList', 'lngCourseID'),
+      employee.lngCollegeID
+        ? one('tblColleges', 'lngCollegeID', employee.lngCollegeID)
+        : Promise.resolve(null),
+      employee.lngCollegeID
+        ? one('tblCollegeGradeWindow', 'lngCollegeID', employee.lngCollegeID)
+        : Promise.resolve(null)
     ]);
+    const allCourseById = indexBy(allCourses, 'lngCourseID');
+    const courses = allCourses.filter((course) => Number(course.lngCollegeID) === Number(employee.lngCollegeID));
+    const collegeSections = assignedSections.filter((section) =>
+      Number(allCourseById.get(String(section.lngCourseID))?.lngCollegeID) === Number(employee.lngCollegeID)
+    );
 
-    const sectionIds = assignedSections.map((s) => s.lngSectionID);
+    const sectionIds = collegeSections.map((s) => s.lngSectionID);
     const loads = sectionIds.length > 0
       ? await query(
           supabase.from('tblStudentSubjectLoad')
@@ -471,7 +496,7 @@ async function getStaffOverview(employee) {
 
     const studentById = indexBy(studentRows, 'lngStudentID');
     const courseById = indexBy(courses, 'lngCourseID');
-    const enrichedSections = assignedSections.map((section) => ({
+    const enrichedSections = collegeSections.map((section) => ({
       ...section,
       strProfessorName: employee.strEmpName,
       strCourseCode: courseById.get(String(section.lngCourseID))?.strCourseCode || null
@@ -480,6 +505,8 @@ async function getStaffOverview(employee) {
 
     return {
       ...emptyOverview,
+      college,
+      gradeWindow,
       courses,
       sections: enrichedSections,
       subjectLoads: loads.map((load) => {
@@ -506,25 +533,67 @@ async function getStaffOverview(employee) {
   }
 
   if (role === 'DEAN') {
-    const [students, courses, sections, loads, employees, positions] = await Promise.all([
-      rows('tblStudentInformation', 'lngStudentID'),
+    if (!employee.lngCollegeID) throw new HttpError(403, 'This Dean account is not assigned to a college.');
+    const [college, allCourses, employees, positions, gradeWindow] = await Promise.all([
+      one('tblColleges', 'lngCollegeID', employee.lngCollegeID),
       rows('tblCourseList', 'lngCourseID'),
-      rows('tblSubjectSections', 'lngSectionID'),
-      rows('tblStudentSubjectLoad', 'lngLoadID'),
-      query(supabase.from('tblEmployees').select('lngEmpID,strEmpCode,strEmpName,strEmpEmail,strDepartment,strAccess,ysnActive').order('lngEmpID', { ascending: true })),
-      rows('tblEmpJobPosition', 'lngEmpPositionID')
+      query(
+        supabase.from('tblEmployees')
+          .select('lngEmpID,strEmpCode,strEmpName,strEmpEmail,strDepartment,strAccess,ysnActive,lngCollegeID')
+          .eq('lngCollegeID', employee.lngCollegeID)
+          .eq('ysnActive', 1)
+          .order('lngEmpID', { ascending: true })
+      ),
+      rows('tblEmpJobPosition', 'lngEmpPositionID'),
+      one('tblCollegeGradeWindow', 'lngCollegeID', employee.lngCollegeID)
     ]);
+    const courses = allCourses.filter((course) => Number(course.lngCollegeID) === Number(employee.lngCollegeID));
+    const courseIds = courses.map((course) => Number(course.lngCourseID));
+    const sections = courseIds.length
+      ? await query(
+          supabase.from('tblSubjectSections')
+            .select('*')
+            .in('lngCourseID', courseIds)
+            .order('lngSectionID', { ascending: true })
+        )
+      : [];
+    const sectionIds = sections.map((section) => Number(section.lngSectionID));
+    const loads = sectionIds.length
+      ? await query(
+          supabase.from('tblStudentSubjectLoad')
+            .select('*')
+            .in('lngSectionID', sectionIds)
+            .order('lngLoadID', { ascending: true })
+        )
+      : [];
+    const studentIds = [...new Set(loads.map((load) => Number(load.lngStudentID)))];
+    const students = studentIds.length
+      ? await query(
+          supabase.from('tblStudentInformation')
+            .select('lngStudentID,strStudentNo,strFirstName,strLastName,strEnrollmentStatus,ysnHasINC')
+            .in('lngStudentID', studentIds)
+        )
+      : [];
     const employeeById = indexBy(employees, 'lngEmpID');
-    const courseById = indexBy(courses, 'lngCourseID');
     const enrichedSections = await enrichSections(sections, employees, courses);
     const sectionById = indexBy(enrichedSections, 'lngSectionID');
     const facultyList = employees
-      .filter((emp) => emp.strAccess === 'FACULTY' && emp.ysnActive !== 0)
-      .map((emp) => ({ lngEmpID: emp.lngEmpID, strEmpName: emp.strEmpName, strDepartment: emp.strDepartment }));
+      .filter((emp) => emp.strAccess === 'FACULTY')
+      .map((emp) => ({
+        lngEmpID: emp.lngEmpID,
+        strEmpCode: emp.strEmpCode,
+        strEmpName: emp.strEmpName,
+        strEmpEmail: emp.strEmpEmail,
+        strDepartment: emp.strDepartment,
+        lngCollegeID: emp.lngCollegeID
+      }));
     const studentById = indexBy(students, 'lngStudentID');
     return {
       ...emptyOverview,
-      students: students.map(cleanStudent),
+      college,
+      colleges: [college],
+      gradeWindow,
+      students,
       courses,
       sections: enrichedSections,
       facultyList,
@@ -563,7 +632,12 @@ async function getStaffOverview(employee) {
     rows('tblLINKStudent_Course', 'lngLinkID'),
     role === 'ADMIN'
       ? rows('tblEmployees', 'lngEmpID')
-      : query(supabase.from('tblEmployees').select('lngEmpID,strEmpName,strAccess,strDepartment,ysnActive').order('lngEmpID', { ascending: true }))
+      : query(
+          supabase.from('tblEmployees')
+            .select('lngEmpID,strEmpName,strEmpCode,strEmpEmail,strAccess,strDepartment,ysnActive,lngCollegeID,lngEmpPositionID')
+            .order('lngEmpID', { ascending: true })
+        ),
+    rows('tblColleges', 'lngCollegeID')
   ];
 
   const adminPromises = role === 'ADMIN'
@@ -577,7 +651,7 @@ async function getStaffOverview(employee) {
     : [Promise.resolve([]), Promise.resolve([]), Promise.resolve([]), Promise.resolve([]), Promise.resolve(null)];
 
   const [
-    [studentRows, courses, sections, loads, documents, contacts, contactTypes, studentCourseLinks, employeeRows],
+    [studentRows, courses, sections, loads, documents, contacts, contactTypes, studentCourseLinks, employeeRows, colleges],
     [payments, notes, positions, backups, systemConfig]
   ] = await Promise.all([Promise.all(basePromises), Promise.all(adminPromises)]);
 
@@ -608,12 +682,18 @@ async function getStaffOverview(employee) {
   const enrichedSectionById = indexBy(enrichedSections, 'lngSectionID');
   const facultyList = employeeRows
     .filter((emp) => emp.strAccess === 'FACULTY' && emp.ysnActive !== 0)
-    .map((emp) => ({ lngEmpID: emp.lngEmpID, strEmpName: emp.strEmpName, strDepartment: emp.strDepartment }));
+    .map((emp) => ({
+      lngEmpID: emp.lngEmpID,
+      strEmpName: emp.strEmpName,
+      strDepartment: emp.strDepartment,
+      lngCollegeID: emp.lngCollegeID
+    }));
 
   const overview = {
     ...emptyOverview,
     students,
     courses,
+    colleges,
     sections: enrichedSections,
     facultyList,
     subjectLoads: loads.map((load) => {
@@ -662,6 +742,10 @@ async function getStaffOverview(employee) {
     contactTypes,
     studentCourseLinks
   };
+
+  if (role === 'REGISTRAR') {
+    overview.employees = employeeRows.map(cleanEmployee);
+  }
 
   if (role === 'ADMIN') {
     const paymentRows = await withPaymentReceiptUrls(payments);
@@ -811,13 +895,18 @@ async function verifyEmployee(req, res) {
     throw new HttpError(403, 'This Employee ID does not have a valid staff access role.');
   }
   const position = await one('tblEmpJobPosition', 'lngEmpPositionID', employee.lngEmpPositionID);
+  const college = employee.lngCollegeID
+    ? await one('tblColleges', 'lngCollegeID', employee.lngCollegeID)
+    : null;
   return sendJson(res, 200, {
     verified: true,
     empCode: employee.strEmpCode,
     maskedName: maskEmployeeName(employee.strEmpName),
     role: employee.strAccess,
     department: employee.strDepartment || '',
-    position: position?.strEmpPosition || ''
+    position: position?.strEmpPosition || '',
+    collegeId: employee.lngCollegeID || null,
+    collegeName: college?.strCollegeName || ''
   });
 }
 
@@ -911,6 +1000,9 @@ async function login(req, res) {
   await attachAuthUser('tblEmployees', 'lngEmpID', profile, data.user.id);
 
   const position = await one('tblEmpJobPosition', 'lngEmpPositionID', profile.lngEmpPositionID);
+  const college = profile.lngCollegeID
+    ? await one('tblColleges', 'lngCollegeID', profile.lngCollegeID)
+    : null;
   return sendJson(res, 200, {
     token: data.session.access_token,
     refreshToken: data.session.refresh_token,
@@ -920,7 +1012,9 @@ async function login(req, res) {
     empCode: profile.strEmpCode,
     name: profile.strEmpName,
     position: position?.strEmpPosition || '',
-    department: profile.strDepartment
+    department: profile.strDepartment,
+    collegeId: profile.lngCollegeID || null,
+    collegeName: college?.strCollegeName || ''
   });
 }
 
@@ -1516,12 +1610,17 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/registrar/course' && req.method === 'POST') {
       await requireRole(req, ['ADMIN', 'REGISTRAR']);
-      const { courseId, courseCode, courseDescription, courseCost, durationYears, notes } = await parseBody(req);
+      const { courseId, courseCode, courseDescription, courseCost, durationYears, notes, collegeId } = await parseBody(req);
       if (!courseCode || !courseDescription) {
         throw new HttpError(400, 'Course code and description are required.');
       }
+      if (collegeId) {
+        const college = await one('tblColleges', 'lngCollegeID', Number(collegeId));
+        if (!college || college.ysnActive !== 1) throw new HttpError(400, 'Select an active college.');
+      }
       if (courseId) {
         const updated = await updateOne('tblCourseList', 'lngCourseID', Number(courseId), {
+          lngCollegeID: collegeId ? Number(collegeId) : undefined,
           strCourseCode: String(courseCode).trim().toUpperCase(),
           strCourseDescription: String(courseDescription).trim(),
           curCourseCost: Number(courseCost || 42500),
@@ -1531,7 +1630,9 @@ const server = http.createServer(async (req, res) => {
         if (!updated) throw new HttpError(404, 'Course not found.');
         return sendJson(res, 200, { message: `Updated course ${updated.strCourseCode}.` });
       }
+      if (!collegeId) throw new HttpError(400, 'Select the college responsible for this program.');
       const created = await insertOne('tblCourseList', {
+        lngCollegeID: Number(collegeId),
         strCourseCode: String(courseCode).trim().toUpperCase(),
         strCourseDescription: String(courseDescription).trim(),
         curCourseCost: Number(courseCost || 42500),
@@ -1544,6 +1645,9 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/registrar/section' && req.method === 'POST') {
       await requireRole(req, ['ADMIN', 'REGISTRAR']);
       const body = await parseBody(req);
+      if (body.facultyEmpId !== undefined) {
+        throw new HttpError(403, 'Faculty assignment is managed by the Dean.');
+      }
       if (body.sectionId) {
         const existing = await one('tblSubjectSections', 'lngSectionID', Number(body.sectionId));
         if (!existing) throw new HttpError(404, 'Section not found.');
@@ -1555,7 +1659,7 @@ const server = http.createServer(async (req, res) => {
           strSectionName: body.sectionName ? String(body.sectionName).trim() : existing.strSectionName,
           strSchedule: body.schedule || existing.strSchedule,
           strRoom: body.room || existing.strRoom,
-          lngFacultyEmpID: body.facultyEmpId === '' ? null : (body.facultyEmpId !== undefined ? Number(body.facultyEmpId) : existing.lngFacultyEmpID),
+          lngFacultyEmpID: existing.lngFacultyEmpID,
           strPrerequisiteCode: body.prerequisiteCode || 'NONE',
           intMaxCapacity: Number(body.maxCapacity || existing.intMaxCapacity || 35),
           curPerUnitFee: body.perUnitFee !== undefined ? Number(body.perUnitFee) : existing.curPerUnitFee,
@@ -1778,6 +1882,28 @@ const server = http.createServer(async (req, res) => {
       if (employee.strAccess !== 'ADMIN' && Number(section.lngFacultyEmpID) !== Number(employee.lngEmpID)) {
         throw new HttpError(403, 'Faculty can only encode grades for their assigned sections.');
       }
+      if (action === 'submit') {
+        if (employee.strAccess !== 'FACULTY' || !employee.lngCollegeID) {
+          throw new HttpError(403, 'Grade submissions are available only to Faculty assigned to a college.');
+        }
+        const submissionWindow = await one('tblCollegeGradeWindow', 'lngCollegeID', employee.lngCollegeID);
+        const now = Date.now();
+        const opensAt = Date.parse(submissionWindow?.dtmOpensAt || '');
+        const closesAt = Date.parse(submissionWindow?.dtmClosesAt || '');
+        if (
+          submissionWindow?.ysnEnabled !== 1 ||
+          !Number.isFinite(opensAt) ||
+          !Number.isFinite(closesAt) ||
+          now < opensAt ||
+          now >= closesAt
+        ) {
+          throw new HttpError(409, 'Grade submissions are currently closed for your college.');
+        }
+        const course = await one('tblCourseList', 'lngCourseID', section.lngCourseID);
+        if (!course || Number(course.lngCollegeID) !== Number(employee.lngCollegeID)) {
+          throw new HttpError(403, 'This class is outside your assigned college.');
+        }
+      }
       if (load.strGradeState === 'Registrar Validated' || load.strGradeState === 'Published') {
         throw new HttpError(409, 'Published or validated grades can only be corrected through an approved return workflow.');
       }
@@ -1821,16 +1947,24 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/api/dean/assign-faculty' && req.method === 'POST') {
-      const dean = await requireRole(req, ['ADMIN', 'DEAN']);
+      const dean = await requireRole(req, ['DEAN']);
       const { sectionId, facultyEmpId } = await parseBody(req);
       if (!sectionId) throw new HttpError(400, 'A section is required.');
       const section = await one('tblSubjectSections', 'lngSectionID', Number(sectionId));
       if (!section) throw new HttpError(404, 'Subject section not found.');
+      const course = await one('tblCourseList', 'lngCourseID', section.lngCourseID);
+      if (!course) throw new HttpError(404, 'Program for this section was not found.');
+      if (Number(course.lngCollegeID) !== Number(dean.lngCollegeID)) {
+        throw new HttpError(403, 'You can manage assignments only within your college.');
+      }
 
       if (facultyEmpId) {
         const faculty = await one('tblEmployees', 'lngEmpID', Number(facultyEmpId));
-        if (!faculty || faculty.strAccess !== 'FACULTY' || faculty.ysnActive === 0) {
+        if (!faculty || faculty.strAccess !== 'FACULTY' || faculty.ysnActive !== 1) {
           throw new HttpError(400, 'Select an active Faculty account.');
+        }
+        if (Number(faculty.lngCollegeID) !== Number(course.lngCollegeID)) {
+          throw new HttpError(400, 'Faculty may only be assigned to subject offerings in their own college.');
         }
         const facultySections = await query(
           supabase.from('tblSubjectSections')
@@ -1861,12 +1995,82 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { message: facultyEmpId ? 'Faculty assigned successfully.' : 'Faculty assignment removed.' });
     }
 
+    if (pathname === '/api/dean/grade-window' && req.method === 'POST') {
+      const actor = await requireRole(req, ['ADMIN', 'DEAN']);
+      const { enabled, collegeId: requestedCollegeId, opensAt, closesAt } = await parseBody(req);
+      const enabledValue = Number(enabled);
+      if (![0, 1].includes(enabledValue)) {
+        throw new HttpError(400, 'Choose whether grade submissions are enabled or disabled.');
+      }
+      const collegeId = actor.strAccess === 'DEAN' ? Number(actor.lngCollegeID) : Number(requestedCollegeId);
+      if (!Number.isSafeInteger(collegeId) || collegeId < 1) {
+        throw new HttpError(400, 'A valid college is required.');
+      }
+      if (actor.strAccess === 'DEAN' && !collegeId) {
+        throw new HttpError(403, 'Assign this Dean account to a college before configuring submissions.');
+      }
+      const college = await one('tblColleges', 'lngCollegeID', collegeId);
+      if (!college || college.ysnActive !== 1) throw new HttpError(404, 'College not found or inactive.');
+
+      let openDate = null;
+      let closeDate = null;
+      if (enabledValue === 1) {
+        openDate = new Date(opensAt);
+        closeDate = new Date(closesAt);
+        if (!opensAt || !closesAt || !Number.isFinite(openDate.getTime()) || !Number.isFinite(closeDate.getTime())) {
+          throw new HttpError(400, 'Choose valid opening and deadline date-times.');
+        }
+        if (openDate >= closeDate) throw new HttpError(400, 'The opening date-time must be before the deadline.');
+      }
+
+      const previous = await one('tblCollegeGradeWindow', 'lngCollegeID', collegeId);
+      const payload = {
+        lngCollegeID: collegeId,
+        ysnEnabled: enabledValue,
+        dtmOpensAt: openDate ? openDate.toISOString() : previous?.dtmOpensAt || null,
+        dtmClosesAt: closeDate ? closeDate.toISOString() : previous?.dtmClosesAt || null,
+        lngUpdatedByEmpID: actor.lngEmpID,
+        dtmUpdated: new Date().toISOString()
+      };
+      const { data: updated, error } = await supabase
+        .from('tblCollegeGradeWindow')
+        .upsert(payload, { onConflict: 'lngCollegeID' })
+        .select('*')
+        .single();
+      if (error) throw error;
+      await insertOne('tblAuditLog', {
+        lngActorEmpID: actor.lngEmpID,
+        strActorName: actor.strEmpName,
+        strAction: 'DEAN_SET_GRADE_SUBMISSION_WINDOW',
+        strAffectedTable: 'tblCollegeGradeWindow',
+        strAffectedRecord: String(collegeId),
+        jsonPrevious: previous,
+        jsonNew: updated
+      });
+      return sendJson(res, 200, { message: updated.ysnEnabled ? 'Grade submission window saved.' : 'Grade submissions disabled.', gradeWindow: updated });
+    }
+
+    if (pathname === '/api/registrar/move-faculty' && req.method === 'POST') {
+      const actor = await requireRole(req, ['ADMIN', 'REGISTRAR']);
+      const { facultyEmpId, collegeId } = await parseBody(req);
+      if (!Number.isSafeInteger(Number(facultyEmpId)) || !Number.isSafeInteger(Number(collegeId))) {
+        throw new HttpError(400, 'Select a Faculty account and destination college.');
+      }
+      await moveFacultyCollege(facultyEmpId, collegeId, actor.lngEmpID);
+      return sendJson(res, 200, { message: 'Faculty college updated. Existing cross-college section assignments were released for Dean reassignment.' });
+    }
+
     if (pathname === '/api/dean/grade-review' && req.method === 'POST') {
       const dean = await requireRole(req, ['ADMIN', 'DEAN']);
       const { loadId, action, remarks = '' } = await parseBody(req);
       if (!['approve', 'return'].includes(action)) throw new HttpError(400, 'Invalid grade review action.');
       const load = await one('tblStudentSubjectLoad', 'lngLoadID', Number(loadId));
       if (!load) throw new HttpError(404, 'Subject load entry not found.');
+      const section = await one('tblSubjectSections', 'lngSectionID', load.lngSectionID);
+      const course = section ? await one('tblCourseList', 'lngCourseID', section.lngCourseID) : null;
+      if (dean.strAccess === 'DEAN' && Number(course?.lngCollegeID) !== Number(dean.lngCollegeID)) {
+        throw new HttpError(403, 'You can review grades only for your own college.');
+      }
       if (load.strGradeState !== 'Submitted') throw new HttpError(409, 'Only submitted grades can be reviewed.');
       const nextState = action === 'approve' ? 'Dean Approved' : 'Returned';
       await updateOne('tblStudentSubjectLoad', 'lngLoadID', load.lngLoadID, {
@@ -1914,14 +2118,52 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/api/admin/employee' && req.method === 'POST') {
-      await requireRole(req, ['ADMIN']);
-      const { empId, empCode, empName, email, positionId, accessRole, department, ysnActive } = await parseBody(req);
+      const actor = await requireRole(req, ['ADMIN']);
+      const { empId, empCode, empName, email, positionId, accessRole, department, ysnActive, collegeId } = await parseBody(req);
       if (accessRole && !VALID_STAFF_ROLES.includes(accessRole)) {
         throw new HttpError(400, 'Invalid access role. Allowed roles: ADMIN, REGISTRAR, DEAN, FINANCE, FACULTY.');
       }
+      const currentEmployee = empId ? await one('tblEmployees', 'lngEmpID', Number(empId)) : null;
+      if (empId && !currentEmployee) throw new HttpError(404, 'Employee not found.');
+      const effectiveRole = accessRole || currentEmployee?.strAccess;
+      const hasCollegeId = collegeId !== undefined;
+      const normalizedCollegeId = hasCollegeId && String(collegeId) !== '' ? Number(collegeId) : null;
+      if (normalizedCollegeId !== null && (!Number.isSafeInteger(normalizedCollegeId) || normalizedCollegeId < 1)) {
+        throw new HttpError(400, 'Select a valid college.');
+      }
+      const effectiveCollegeId = hasCollegeId ? normalizedCollegeId : currentEmployee?.lngCollegeID;
+      if (['DEAN', 'FACULTY'].includes(effectiveRole) && !effectiveCollegeId) {
+        throw new HttpError(400, 'Select a college for Dean and Faculty accounts.');
+      }
+      let effectiveCollege = null;
+      if (effectiveCollegeId) {
+        effectiveCollege = await one('tblColleges', 'lngCollegeID', Number(effectiveCollegeId));
+        if (!effectiveCollege || effectiveCollege.ysnActive !== 1) throw new HttpError(400, 'Select an active college.');
+      }
+      const effectiveActive = ysnActive !== undefined
+        ? Number(ysnActive)
+        : Number(currentEmployee?.ysnActive ?? 1);
+      if (effectiveRole === 'DEAN' && effectiveActive === 1) {
+        const competingDeans = await query(
+          supabase.from('tblEmployees')
+            .select('lngEmpID')
+            .eq('strAccess', 'DEAN')
+            .eq('lngCollegeID', Number(effectiveCollegeId))
+            .eq('ysnActive', 1)
+            .neq('lngEmpID', Number(currentEmployee?.lngEmpID || 0))
+        );
+        if (competingDeans.length) throw new HttpError(409, 'An active Dean is already assigned to this college.');
+      }
       if (empId) {
-        const existing = await one('tblEmployees', 'lngEmpID', Number(empId));
-        if (!existing) throw new HttpError(404, 'Employee not found.');
+        const existing = currentEmployee;
+        if (
+          existing.strAccess === 'FACULTY' &&
+          effectiveRole === 'FACULTY' &&
+          hasCollegeId &&
+          Number(normalizedCollegeId) !== Number(existing.lngCollegeID)
+        ) {
+          await moveFacultyCollege(existing.lngEmpID, normalizedCollegeId, actor.lngEmpID);
+        }
         if (
           existing.strAccess === 'ADMIN' &&
           (ysnActive !== undefined && Number(ysnActive) === 0 || accessRole && accessRole !== 'ADMIN')
@@ -1937,8 +2179,11 @@ const server = http.createServer(async (req, res) => {
           strEmpEmail: email ? String(email).trim() : existing.strEmpEmail,
           lngEmpPositionID: positionId ? Number(positionId) : existing.lngEmpPositionID,
           strAccess: accessRole || existing.strAccess,
-          strDepartment: department !== undefined ? department : existing.strDepartment,
-          ysnActive: ysnActive !== undefined ? (Number(ysnActive) ? 1 : 0) : existing.ysnActive
+          strDepartment: ['DEAN', 'FACULTY'].includes(effectiveRole)
+            ? effectiveCollege.strCollegeName
+            : department !== undefined ? department : existing.strDepartment,
+          ysnActive: ysnActive !== undefined ? (Number(ysnActive) ? 1 : 0) : existing.ysnActive,
+          lngCollegeID: collegeId !== undefined ? normalizedCollegeId : existing.lngCollegeID
         });
         return sendJson(res, 200, { message: `Updated account & RBAC permissions for ${employee.strEmpName} (${employee.strAccess}).` });
       }
@@ -1962,7 +2207,10 @@ const server = http.createServer(async (req, res) => {
           strEmpEmail: String(email).trim(),
           lngEmpPositionID: Number(positionId),
           strAccess: accessRole,
-          strDepartment: department || 'Academic Affairs',
+          strDepartment: ['DEAN', 'FACULTY'].includes(accessRole)
+            ? effectiveCollege.strCollegeName
+            : department || 'Academic Affairs',
+          lngCollegeID: normalizedCollegeId,
           ysnActive: 1
         });
       } catch (error) {
@@ -2006,8 +2254,8 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/api/admin/manage-account' && req.method === 'POST') {
-      await requireRole(req, ['ADMIN']);
-      const { accountType, accountId, action, newPassword, empCode, accessRole, ysnActive, enrollmentStatus } = await parseBody(req);
+      const actor = await requireRole(req, ['ADMIN']);
+      const { accountType, accountId, action, newPassword, empCode, accessRole, ysnActive, enrollmentStatus, collegeId } = await parseBody(req);
       if (!accountType || !accountId || !action) {
         throw new HttpError(400, 'Account type, account ID, and action are required.');
       }
@@ -2036,6 +2284,41 @@ const server = http.createServer(async (req, res) => {
           if (accessRole && !VALID_STAFF_ROLES.includes(accessRole)) {
             throw new HttpError(400, 'Invalid access role.');
           }
+          const effectiveRole = accessRole || employee.strAccess;
+          const hasCollegeId = collegeId !== undefined;
+          const normalizedCollegeId = hasCollegeId && String(collegeId) !== '' ? Number(collegeId) : null;
+          if (normalizedCollegeId !== null && (!Number.isSafeInteger(normalizedCollegeId) || normalizedCollegeId < 1)) {
+            throw new HttpError(400, 'Select a valid college.');
+          }
+          const effectiveCollegeId = hasCollegeId ? normalizedCollegeId : employee.lngCollegeID;
+          if (['DEAN', 'FACULTY'].includes(effectiveRole) && !effectiveCollegeId) {
+            throw new HttpError(400, 'Select a college for Dean and Faculty accounts.');
+          }
+          let effectiveCollege = null;
+          if (effectiveCollegeId) {
+            effectiveCollege = await one('tblColleges', 'lngCollegeID', Number(effectiveCollegeId));
+            if (!effectiveCollege || effectiveCollege.ysnActive !== 1) throw new HttpError(400, 'Select an active college.');
+          }
+          const effectiveActive = ysnActive !== undefined ? Number(ysnActive) : Number(employee.ysnActive ?? 1);
+          if (effectiveRole === 'DEAN' && effectiveActive === 1) {
+            const competingDeans = await query(
+              supabase.from('tblEmployees')
+                .select('lngEmpID')
+                .eq('strAccess', 'DEAN')
+                .eq('lngCollegeID', Number(effectiveCollegeId))
+                .eq('ysnActive', 1)
+                .neq('lngEmpID', employee.lngEmpID)
+            );
+            if (competingDeans.length) throw new HttpError(409, 'An active Dean is already assigned to this college.');
+          }
+          if (
+            employee.strAccess === 'FACULTY' &&
+            effectiveRole === 'FACULTY' &&
+            hasCollegeId &&
+            Number(normalizedCollegeId) !== Number(employee.lngCollegeID)
+          ) {
+            await moveFacultyCollege(employee.lngEmpID, normalizedCollegeId, actor.lngEmpID);
+          }
           if (
             employee.strAccess === 'ADMIN' &&
             ((ysnActive !== undefined && Number(ysnActive) === 0) || (accessRole && accessRole !== 'ADMIN'))
@@ -2048,7 +2331,11 @@ const server = http.createServer(async (req, res) => {
           const updatedEmployee = await updateOne('tblEmployees', 'lngEmpID', employee.lngEmpID, {
             strEmpCode: empCode ? String(empCode).trim().toUpperCase() : employee.strEmpCode,
             strAccess: accessRole || employee.strAccess,
-            ysnActive: ysnActive !== undefined ? (Number(ysnActive) ? 1 : 0) : employee.ysnActive
+            ysnActive: ysnActive !== undefined ? (Number(ysnActive) ? 1 : 0) : employee.ysnActive,
+            lngCollegeID: hasCollegeId ? normalizedCollegeId : employee.lngCollegeID,
+            strDepartment: ['DEAN', 'FACULTY'].includes(effectiveRole)
+              ? effectiveCollege.strCollegeName
+              : employee.strDepartment
           });
           await insertOne('tblAuditLog', {
             lngActorEmpID: req.principal.employee.lngEmpID,
@@ -2059,12 +2346,14 @@ const server = http.createServer(async (req, res) => {
             jsonPrevious: {
               strAccess: employee.strAccess,
               strEmpCode: employee.strEmpCode,
-              ysnActive: employee.ysnActive
+              ysnActive: employee.ysnActive,
+              lngCollegeID: employee.lngCollegeID
             },
             jsonNew: {
               strAccess: updatedEmployee.strAccess,
               strEmpCode: updatedEmployee.strEmpCode,
-              ysnActive: updatedEmployee.ysnActive
+              ysnActive: updatedEmployee.ysnActive,
+              lngCollegeID: updatedEmployee.lngCollegeID
             }
           });
           return sendJson(res, 200, { message: `Updated staff account ${employee.strEmpName}.` });
