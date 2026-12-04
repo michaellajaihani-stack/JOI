@@ -2021,6 +2021,15 @@ const server = http.createServer(async (req, res) => {
           }
           const { error } = await supabase.auth.admin.updateUserById(employee.authUserId, { password: String(newPassword) });
           if (error) throw new HttpError(400, error.message);
+          await insertOne('tblAuditLog', {
+            lngActorEmpID: req.principal.employee.lngEmpID,
+            strActorName: req.principal.employee.strEmpName,
+            strAction: 'ADMIN_RESET_STAFF_PASSWORD',
+            strAffectedTable: 'tblEmployees',
+            strAffectedRecord: String(employee.lngEmpID),
+            jsonPrevious: { password: '[REDACTED]' },
+            jsonNew: { password: '[REDACTED]' }
+          });
           return sendJson(res, 200, { message: `Password reset for ${employee.strEmpName} (${employee.strEmpCode}).` });
         }
         if (action === 'update') {
@@ -2036,10 +2045,27 @@ const server = http.createServer(async (req, res) => {
             );
             if (activeAdmins.length === 0) throw new HttpError(409, 'Cannot deactivate or change the last active System Administrator.');
           }
-          await updateOne('tblEmployees', 'lngEmpID', employee.lngEmpID, {
+          const updatedEmployee = await updateOne('tblEmployees', 'lngEmpID', employee.lngEmpID, {
             strEmpCode: empCode ? String(empCode).trim().toUpperCase() : employee.strEmpCode,
             strAccess: accessRole || employee.strAccess,
             ysnActive: ysnActive !== undefined ? (Number(ysnActive) ? 1 : 0) : employee.ysnActive
+          });
+          await insertOne('tblAuditLog', {
+            lngActorEmpID: req.principal.employee.lngEmpID,
+            strActorName: req.principal.employee.strEmpName,
+            strAction: 'ADMIN_UPDATE_STAFF_ACCOUNT',
+            strAffectedTable: 'tblEmployees',
+            strAffectedRecord: String(employee.lngEmpID),
+            jsonPrevious: {
+              strAccess: employee.strAccess,
+              strEmpCode: employee.strEmpCode,
+              ysnActive: employee.ysnActive
+            },
+            jsonNew: {
+              strAccess: updatedEmployee.strAccess,
+              strEmpCode: updatedEmployee.strEmpCode,
+              ysnActive: updatedEmployee.ysnActive
+            }
           });
           return sendJson(res, 200, { message: `Updated staff account ${employee.strEmpName}.` });
         }

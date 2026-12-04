@@ -137,6 +137,16 @@ async function ensureAuthUser(staff, existingUsers) {
   const emailLower = staff.strEmpEmail.toLowerCase();
   const existing = existingUsers.find((u) => String(u.email || '').toLowerCase() === emailLower);
   if (existing) {
+    if (staff.strAccess === 'DEAN' && process.env.SEED_DEAN_PASSWORD) {
+      if (process.env.SEED_DEAN_PASSWORD.length < 12) {
+        throw new Error('SEED_DEAN_PASSWORD must be at least 12 characters long.');
+      }
+      const { error } = await supabase.auth.admin.updateUserById(existing.id, {
+        password: process.env.SEED_DEAN_PASSWORD
+      });
+      if (error) throw error;
+      console.log(`  [CREDENTIAL] ${staff.strEmpCode} / ${staff.strEmpEmail}: ${process.env.SEED_DEAN_PASSWORD}`);
+    }
     return existing.id;
   }
   const { data, error } = await supabase.auth.admin.createUser({
@@ -146,7 +156,7 @@ async function ensureAuthUser(staff, existingUsers) {
     user_metadata: { full_name: staff.strEmpName, role: staff.strAccess }
   });
   if (error || !data.user) throw error || new Error(`Failed to create auth user for ${staff.strEmpEmail}`);
-  console.log(`  [CREDENTIAL] ${staff.strEmpEmail}: ${staff.password}`);
+  console.log(`  [CREDENTIAL] ${staff.strEmpCode} / ${staff.strEmpEmail}: ${staff.password}`);
   return data.user.id;
 }
 

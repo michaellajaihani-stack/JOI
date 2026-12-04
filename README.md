@@ -20,6 +20,16 @@ In Supabase Authentication settings, add the app URL (`http://localhost:3000`)
 to the allowed redirect URLs and configure email delivery before relying on
 applicant confirmations or staff invitations.
 
+The sample Dean account uses Employee ID `DEA-2026-001` and email
+`dean@joiacademy.edu.ph`. No default password is committed. To set or rotate
+its password, set `SEED_DEAN_PASSWORD` to a unique password of at least 12
+characters in the local, untracked `.env`, then run `npm run seed:staff` from
+`J.O.I`. The seeder prints the credentials once to the local terminal. Keep
+that output private and share it with the Dean through a secure channel. If
+the Dean profile is already active, the System Administrator can instead
+appoint an existing employee with the DEAN RBAC option and set a password
+using that account's Set / Reset Password action.
+
 The public schema has RLS enabled and no anonymous policies. All database
 operations are performed by the server with its service-role key. Student and
 employee sign-in uses Supabase Auth; the matching profile row must have a

@@ -2556,7 +2556,7 @@
                     <th>Employee Code</th>
                     <th>Full Name</th>
                     <th>Email</th>
-                    <th>RBAC Role</th>
+                    <th>RBAC Role / Dean Appointment</th>
                     <th>Status</th>
                     <th>Actions</th>
                   </tr>
@@ -2573,7 +2573,7 @@
                       <td>
                         <select id="adm-role-${e.lngEmpID}" style="padding:4px 6px;border:1px solid #cbd5e1;border-radius:4px;font-size:12px;">
                           ${['ADMIN', 'REGISTRAR', 'DEAN', 'FINANCE', 'FACULTY'].map((r) => `
-                            <option value="${r}" ${e.strAccess === r ? 'selected' : ''}>${r}</option>
+                            <option value="${r}" ${e.strAccess === r ? 'selected' : ''}>${r === 'DEAN' ? 'DEAN — appoint as Dean' : r}</option>
                           `).join('')}
                         </select>
                       </td>
@@ -2586,7 +2586,7 @@
                       <td>
                         <div style="display:flex;gap:6px;flex-wrap:wrap;">
                           <button class="btn btn-primary btn-sm" onclick="window.JOIApp.adminUpdateEmployee(${e.lngEmpID})">Save</button>
-                          <button class="btn btn-outline btn-sm" onclick="window.JOIApp.adminResetPassword('staff', ${e.lngEmpID})">Reset PW</button>
+                          <button class="btn btn-outline btn-sm" onclick="window.JOIApp.adminResetPassword('staff', ${e.lngEmpID})">Set / Reset Password</button>
                         </div>
                       </td>
                     </tr>
@@ -2596,7 +2596,7 @@
             </div>
 
             <div style="background:#f8fafc;padding:16px;border-radius:10px;border:1px solid #cbd5e1;">
-              <h4 style="font-size:13.5px;margin-bottom:10px;color:var(--joi-navy-dark);">Provision New Staff Account (ADM / REG / FIN / FAC)</h4>
+              <h4 style="font-size:13.5px;margin-bottom:10px;color:var(--joi-navy-dark);">Provision New Staff Account (ADM / REG / DEA / FIN / FAC)</h4>
               <div class="form-grid">
                 <div class="form-field">
                   <label>Employee Code (Optional, auto-prefixed if blank)</label>
@@ -2632,6 +2632,10 @@
                 </div>
               </div>
               <button class="btn btn-primary" onclick="window.JOIApp.adminCreateEmployee()">Invite &amp; Create Staff Account</button>
+              <p style="font-size:12px;color:#475569;margin:10px 0 0;">
+                To appoint an existing account as Dean, choose <strong>DEAN — appoint as Dean</strong> in its RBAC dropdown and save.
+                Staff sign in with Employee ID, registered email, and password. Use <strong>Set / Reset Password</strong> to set a password, then share it with the staff member through a secure channel. Saved passwords cannot be viewed later.
+              </p>
             </div>
           </div>
         </div>
