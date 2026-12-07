@@ -370,8 +370,8 @@ BEGIN
   IF p_category NOT IN ('form-138', 'good-moral', 'birth-certificate') THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'Unsupported admission document category.';
   END IF;
-  IF p_mime_type <> 'application/pdf' OR p_file_size_bytes <= 0 THEN
-    RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'Admission documents must be non-empty PDF files.';
+  IF p_mime_type NOT IN ('application/pdf', 'image/png', 'image/jpeg') OR p_file_size_bytes <= 0 THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'Admission documents must be non-empty PDF, PNG, or JPG files.';
   END IF;
   PERFORM 1 FROM public."tblStudentInformation"
   WHERE "lngStudentID" = p_student_id

@@ -1,0 +1,4462 @@
+{
+  "BSCOE": {
+    "name": "Bachelor of Science in Computer Engineering",
+    "rate": 1050,
+    "others": [
+      5700,
+      6100,
+      5400,
+      5200,
+      5200,
+      5400,
+      4800,
+      4000
+    ],
+    "terms": {
+      "1-1": {
+        "units": 21,
+        "total": 31300,
+        "subjects": [
+          {
+            "name": "Understanding the Self",
+            "units": 3
+          },
+          {
+            "name": "Mathematics in the Modern World",
+            "units": 3
+          },
+          {
+            "name": "Purposive Communication",
+            "units": 3
+          },
+          {
+            "name": "Introduction to Computing",
+            "units": 3
+          },
+          {
+            "name": "Computer Programming 1",
+            "units": 3
+          },
+          {
+            "name": "College Algebra and Trigonometry",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 1",
+            "units": 2
+          },
+          {
+            "name": "NSTP 1",
+            "units": 1
+          }
+        ]
+      },
+      "1-2": {
+        "units": 22,
+        "total": 32750,
+        "subjects": [
+          {
+            "name": "Readings in Philippine History",
+            "units": 3
+          },
+          {
+            "name": "The Contemporary World",
+            "units": 3
+          },
+          {
+            "name": "Calculus 1",
+            "units": 4
+          },
+          {
+            "name": "Computer Programming 2",
+            "units": 3
+          },
+          {
+            "name": "Digital Logic Design",
+            "units": 3
+          },
+          {
+            "name": "General Chemistry for Engineers",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 2",
+            "units": 2
+          },
+          {
+            "name": "NSTP 2",
+            "units": 1
+          }
+        ]
+      },
+      "2-1": {
+        "units": 22,
+        "total": 32050,
+        "subjects": [
+          {
+            "name": "Ethics",
+            "units": 3
+          },
+          {
+            "name": "Calculus 2",
+            "units": 4
+          },
+          {
+            "name": "Physics for Engineers 1",
+            "units": 3
+          },
+          {
+            "name": "Object-Oriented Programming",
+            "units": 3
+          },
+          {
+            "name": "Discrete Mathematics",
+            "units": 3
+          },
+          {
+            "name": "Electronic Devices and Circuits",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 3",
+            "units": 2
+          },
+          {
+            "name": "Elective 1",
+            "units": 1
+          }
+        ]
+      },
+      "2-2": {
+        "units": 22,
+        "total": 31850,
+        "subjects": [
+          {
+            "name": "Science, Technology and Society",
+            "units": 3
+          },
+          {
+            "name": "Differential Equations",
+            "units": 3
+          },
+          {
+            "name": "Physics for Engineers 2",
+            "units": 3
+          },
+          {
+            "name": "Data Structures and Algorithms",
+            "units": 3
+          },
+          {
+            "name": "Computer-Aided Drafting",
+            "units": 2
+          },
+          {
+            "name": "Circuit Analysis",
+            "units": 3
+          },
+          {
+            "name": "Engineering Economics",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 4",
+            "units": 2
+          }
+        ]
+      },
+      "3-1": {
+        "units": 22,
+        "total": 31850,
+        "subjects": [
+          {
+            "name": "Engineering Mathematics",
+            "units": 3
+          },
+          {
+            "name": "Microprocessors and Microcontrollers",
+            "units": 3
+          },
+          {
+            "name": "Computer Organization and Architecture",
+            "units": 3
+          },
+          {
+            "name": "Signals and Systems",
+            "units": 3
+          },
+          {
+            "name": "Operating Systems",
+            "units": 3
+          },
+          {
+            "name": "Electronics 1",
+            "units": 3
+          },
+          {
+            "name": "Technopreneurship",
+            "units": 2
+          },
+          {
+            "name": "Elective 2",
+            "units": 2
+          }
+        ]
+      },
+      "3-2": {
+        "units": 22,
+        "total": 32050,
+        "subjects": [
+          {
+            "name": "Feedback and Control Systems",
+            "units": 3
+          },
+          {
+            "name": "Embedded Systems",
+            "units": 3
+          },
+          {
+            "name": "Data Communications",
+            "units": 3
+          },
+          {
+            "name": "Computer Networks",
+            "units": 3
+          },
+          {
+            "name": "Electronics 2",
+            "units": 3
+          },
+          {
+            "name": "Software Design",
+            "units": 3
+          },
+          {
+            "name": "Engineering Research Methods",
+            "units": 2
+          },
+          {
+            "name": "Elective 3",
+            "units": 2
+          }
+        ]
+      },
+      "4-1": {
+        "units": 20,
+        "total": 29350,
+        "subjects": [
+          {
+            "name": "Computer Engineering Design 1",
+            "units": 3
+          },
+          {
+            "name": "System Integration and Testing",
+            "units": 3
+          },
+          {
+            "name": "Robotics and Automation",
+            "units": 3
+          },
+          {
+            "name": "Computer Security",
+            "units": 3
+          },
+          {
+            "name": "Professional Practice and Ethics",
+            "units": 3
+          },
+          {
+            "name": "Technological Research Project",
+            "units": 3
+          },
+          {
+            "name": "Technical Elective",
+            "units": 2
+          }
+        ]
+      },
+      "4-2": {
+        "units": 18,
+        "total": 26450,
+        "subjects": [
+          {
+            "name": "Computer Engineering Design 2",
+            "units": 3
+          },
+          {
+            "name": "Industry Internship",
+            "units": 6
+          },
+          {
+            "name": "Emerging Technologies in Computer Engineering",
+            "units": 3
+          },
+          {
+            "name": "Project Management",
+            "units": 3
+          },
+          {
+            "name": "Technical Elective",
+            "units": 3
+          }
+        ]
+      }
+    }
+  },
+  "BSCS": {
+    "name": "Bachelor of Science in Computer Science",
+    "rate": 1000,
+    "others": [
+      4900,
+      5100,
+      4300,
+      4300,
+      4300,
+      4300,
+      4000,
+      3700
+    ],
+    "terms": {
+      "1-1": {
+        "units": 21,
+        "total": 29450,
+        "subjects": [
+          {
+            "name": "Understanding the Self",
+            "units": 3
+          },
+          {
+            "name": "Mathematics in the Modern World",
+            "units": 3
+          },
+          {
+            "name": "Purposive Communication",
+            "units": 3
+          },
+          {
+            "name": "Introduction to Computing",
+            "units": 3
+          },
+          {
+            "name": "Computer Programming 1",
+            "units": 3
+          },
+          {
+            "name": "College Algebra",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 1",
+            "units": 2
+          },
+          {
+            "name": "NSTP 1",
+            "units": 1
+          }
+        ]
+      },
+      "1-2": {
+        "units": 22,
+        "total": 30650,
+        "subjects": [
+          {
+            "name": "Readings in Philippine History",
+            "units": 3
+          },
+          {
+            "name": "The Contemporary World",
+            "units": 3
+          },
+          {
+            "name": "Discrete Mathematics",
+            "units": 3
+          },
+          {
+            "name": "Computer Programming 2",
+            "units": 3
+          },
+          {
+            "name": "Calculus 1",
+            "units": 3
+          },
+          {
+            "name": "Fundamentals of Database Systems",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 2",
+            "units": 2
+          },
+          {
+            "name": "NSTP 2",
+            "units": 2
+          }
+        ]
+      },
+      "2-1": {
+        "units": 22,
+        "total": 29850,
+        "subjects": [
+          {
+            "name": "Ethics",
+            "units": 3
+          },
+          {
+            "name": "Data Structures and Algorithms",
+            "units": 3
+          },
+          {
+            "name": "Object-Oriented Programming",
+            "units": 3
+          },
+          {
+            "name": "Linear Algebra",
+            "units": 3
+          },
+          {
+            "name": "Computer Organization",
+            "units": 3
+          },
+          {
+            "name": "Probability and Statistics",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 3",
+            "units": 2
+          },
+          {
+            "name": "Elective 1",
+            "units": 2
+          }
+        ]
+      },
+      "2-2": {
+        "units": 22,
+        "total": 29850,
+        "subjects": [
+          {
+            "name": "Science, Technology and Society",
+            "units": 3
+          },
+          {
+            "name": "Design and Analysis of Algorithms",
+            "units": 3
+          },
+          {
+            "name": "Database Management Systems",
+            "units": 3
+          },
+          {
+            "name": "Operating Systems",
+            "units": 3
+          },
+          {
+            "name": "Automata Theory and Formal Languages",
+            "units": 3
+          },
+          {
+            "name": "Human-Computer Interaction",
+            "units": 2
+          },
+          {
+            "name": "Software Engineering 1",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 4",
+            "units": 2
+          }
+        ]
+      },
+      "3-1": {
+        "units": 22,
+        "total": 29850,
+        "subjects": [
+          {
+            "name": "Programming Languages",
+            "units": 3
+          },
+          {
+            "name": "Computer Networks",
+            "units": 3
+          },
+          {
+            "name": "Artificial Intelligence",
+            "units": 3
+          },
+          {
+            "name": "Software Engineering 2",
+            "units": 3
+          },
+          {
+            "name": "Information Assurance and Security",
+            "units": 3
+          },
+          {
+            "name": "Numerical Methods",
+            "units": 3
+          },
+          {
+            "name": "CS Elective 1",
+            "units": 2
+          },
+          {
+            "name": "CS Elective 2",
+            "units": 2
+          }
+        ]
+      },
+      "3-2": {
+        "units": 22,
+        "total": 29850,
+        "subjects": [
+          {
+            "name": "Machine Learning Fundamentals",
+            "units": 3
+          },
+          {
+            "name": "Theory of Computation",
+            "units": 3
+          },
+          {
+            "name": "Compiler Design",
+            "units": 3
+          },
+          {
+            "name": "Distributed Systems",
+            "units": 3
+          },
+          {
+            "name": "Information Management",
+            "units": 3
+          },
+          {
+            "name": "Research Methods in Computing",
+            "units": 2
+          },
+          {
+            "name": "CS Elective 3",
+            "units": 3
+          },
+          {
+            "name": "CS Elective 4",
+            "units": 2
+          }
+        ]
+      },
+      "4-1": {
+        "units": 20,
+        "total": 27550,
+        "subjects": [
+          {
+            "name": "Capstone Project 1",
+            "units": 3
+          },
+          {
+            "name": "Advanced Algorithms",
+            "units": 3
+          },
+          {
+            "name": "Cloud Computing",
+            "units": 3
+          },
+          {
+            "name": "Data Science Fundamentals",
+            "units": 3
+          },
+          {
+            "name": "Professional Issues in Computing",
+            "units": 3
+          },
+          {
+            "name": "CS Elective 5",
+            "units": 3
+          },
+          {
+            "name": "Internship Preparation",
+            "units": 2
+          }
+        ]
+      },
+      "4-2": {
+        "units": 18,
+        "total": 25250,
+        "subjects": [
+          {
+            "name": "Capstone Project 2",
+            "units": 3
+          },
+          {
+            "name": "Industry Internship",
+            "units": 6
+          },
+          {
+            "name": "Emerging Trends in Computer Science",
+            "units": 3
+          },
+          {
+            "name": "Advanced Computing Elective",
+            "units": 3
+          },
+          {
+            "name": "Technology Entrepreneurship",
+            "units": 3
+          }
+        ]
+      }
+    }
+  },
+  "BSIT": {
+    "name": "Bachelor of Science in Information Technology",
+    "rate": 950,
+    "others": [
+      4900,
+      5100,
+      4300,
+      4300,
+      4300,
+      4300,
+      4000,
+      3700
+    ],
+    "terms": {
+      "1-1": {
+        "units": 21,
+        "total": 28400,
+        "subjects": [
+          {
+            "name": "Understanding the Self",
+            "units": 3
+          },
+          {
+            "name": "Mathematics in the Modern World",
+            "units": 3
+          },
+          {
+            "name": "Purposive Communication",
+            "units": 3
+          },
+          {
+            "name": "Introduction to Computing",
+            "units": 3
+          },
+          {
+            "name": "Computer Programming 1",
+            "units": 3
+          },
+          {
+            "name": "Fundamentals of Information Technology",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 1",
+            "units": 2
+          },
+          {
+            "name": "NSTP 1",
+            "units": 1
+          }
+        ]
+      },
+      "1-2": {
+        "units": 22,
+        "total": 29550,
+        "subjects": [
+          {
+            "name": "Readings in Philippine History",
+            "units": 3
+          },
+          {
+            "name": "The Contemporary World",
+            "units": 3
+          },
+          {
+            "name": "Computer Programming 2",
+            "units": 3
+          },
+          {
+            "name": "Discrete Mathematics",
+            "units": 3
+          },
+          {
+            "name": "Computer Hardware and Software Fundamentals",
+            "units": 3
+          },
+          {
+            "name": "Web Systems and Technologies",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 2",
+            "units": 2
+          },
+          {
+            "name": "NSTP 2",
+            "units": 2
+          }
+        ]
+      },
+      "2-1": {
+        "units": 22,
+        "total": 28750,
+        "subjects": [
+          {
+            "name": "Ethics",
+            "units": 3
+          },
+          {
+            "name": "Object-Oriented Programming",
+            "units": 3
+          },
+          {
+            "name": "Data Structures and Algorithms",
+            "units": 3
+          },
+          {
+            "name": "Database Management Systems",
+            "units": 3
+          },
+          {
+            "name": "Networking 1",
+            "units": 3
+          },
+          {
+            "name": "Systems Analysis and Design",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 3",
+            "units": 2
+          },
+          {
+            "name": "IT Elective 1",
+            "units": 2
+          }
+        ]
+      },
+      "2-2": {
+        "units": 22,
+        "total": 28750,
+        "subjects": [
+          {
+            "name": "Science, Technology and Society",
+            "units": 3
+          },
+          {
+            "name": "Information Management",
+            "units": 3
+          },
+          {
+            "name": "Networking 2",
+            "units": 3
+          },
+          {
+            "name": "Web Development",
+            "units": 3
+          },
+          {
+            "name": "Human-Computer Interaction",
+            "units": 2
+          },
+          {
+            "name": "Operating Systems",
+            "units": 3
+          },
+          {
+            "name": "Information Assurance and Security",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 4",
+            "units": 2
+          }
+        ]
+      },
+      "3-1": {
+        "units": 22,
+        "total": 28750,
+        "subjects": [
+          {
+            "name": "Systems Integration and Architecture",
+            "units": 3
+          },
+          {
+            "name": "Application Development",
+            "units": 3
+          },
+          {
+            "name": "IT Project Management",
+            "units": 3
+          },
+          {
+            "name": "Information Security Management",
+            "units": 3
+          },
+          {
+            "name": "Cloud Computing",
+            "units": 3
+          },
+          {
+            "name": "Systems Administration and Maintenance",
+            "units": 3
+          },
+          {
+            "name": "IT Elective 2",
+            "units": 2
+          },
+          {
+            "name": "IT Elective 3",
+            "units": 2
+          }
+        ]
+      },
+      "3-2": {
+        "units": 22,
+        "total": 28750,
+        "subjects": [
+          {
+            "name": "Capstone Project 1",
+            "units": 3
+          },
+          {
+            "name": "Enterprise Architecture",
+            "units": 3
+          },
+          {
+            "name": "Mobile Application Development",
+            "units": 3
+          },
+          {
+            "name": "Data Analytics",
+            "units": 3
+          },
+          {
+            "name": "Network Security",
+            "units": 3
+          },
+          {
+            "name": "IT Research Methods",
+            "units": 2
+          },
+          {
+            "name": "IT Elective 4",
+            "units": 3
+          },
+          {
+            "name": "IT Elective 5",
+            "units": 2
+          }
+        ]
+      },
+      "4-1": {
+        "units": 20,
+        "total": 26550,
+        "subjects": [
+          {
+            "name": "Capstone Project 2",
+            "units": 3
+          },
+          {
+            "name": "IT Service Management",
+            "units": 3
+          },
+          {
+            "name": "Emerging Technologies in IT",
+            "units": 3
+          },
+          {
+            "name": "Professional Issues in Information Technology",
+            "units": 3
+          },
+          {
+            "name": "IT Governance and Risk Management",
+            "units": 3
+          },
+          {
+            "name": "IT Elective 6",
+            "units": 2
+          },
+          {
+            "name": "Internship Preparation",
+            "units": 3
+          }
+        ]
+      },
+      "4-2": {
+        "units": 18,
+        "total": 24350,
+        "subjects": [
+          {
+            "name": "Industry Internship",
+            "units": 6
+          },
+          {
+            "name": "IT Strategic Management",
+            "units": 3
+          },
+          {
+            "name": "Technology Entrepreneurship",
+            "units": 3
+          },
+          {
+            "name": "Advanced IT Elective",
+            "units": 3
+          },
+          {
+            "name": "IT Portfolio Development",
+            "units": 3
+          }
+        ]
+      }
+    }
+  },
+  "BSIE": {
+    "name": "Bachelor of Science in Industrial Engineering",
+    "rate": 1050,
+    "others": [
+      5700,
+      6100,
+      5400,
+      5200,
+      5200,
+      5400,
+      4800,
+      4000
+    ],
+    "terms": {
+      "1-1": {
+        "units": 21,
+        "total": 31300,
+        "subjects": [
+          {
+            "name": "Understanding the Self",
+            "units": 3
+          },
+          {
+            "name": "Mathematics in the Modern World",
+            "units": 3
+          },
+          {
+            "name": "Purposive Communication",
+            "units": 3
+          },
+          {
+            "name": "Introduction to Industrial Engineering",
+            "units": 3
+          },
+          {
+            "name": "College Algebra and Trigonometry",
+            "units": 3
+          },
+          {
+            "name": "Computer Fundamentals",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 1",
+            "units": 2
+          },
+          {
+            "name": "NSTP 1",
+            "units": 1
+          }
+        ]
+      },
+      "1-2": {
+        "units": 22,
+        "total": 32750,
+        "subjects": [
+          {
+            "name": "Readings in Philippine History",
+            "units": 3
+          },
+          {
+            "name": "The Contemporary World",
+            "units": 3
+          },
+          {
+            "name": "Calculus 1",
+            "units": 4
+          },
+          {
+            "name": "Engineering Drawing",
+            "units": 3
+          },
+          {
+            "name": "Programming for Engineers",
+            "units": 3
+          },
+          {
+            "name": "Chemistry for Engineers",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 2",
+            "units": 2
+          },
+          {
+            "name": "NSTP 2",
+            "units": 1
+          }
+        ]
+      },
+      "2-1": {
+        "units": 22,
+        "total": 32050,
+        "subjects": [
+          {
+            "name": "Ethics",
+            "units": 3
+          },
+          {
+            "name": "Calculus 2",
+            "units": 4
+          },
+          {
+            "name": "Engineering Mechanics",
+            "units": 3
+          },
+          {
+            "name": "Probability and Statistics",
+            "units": 3
+          },
+          {
+            "name": "Engineering Economy",
+            "units": 3
+          },
+          {
+            "name": "Materials Science and Engineering",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 3",
+            "units": 2
+          },
+          {
+            "name": "Elective 1",
+            "units": 1
+          }
+        ]
+      },
+      "2-2": {
+        "units": 22,
+        "total": 31850,
+        "subjects": [
+          {
+            "name": "Science, Technology and Society",
+            "units": 3
+          },
+          {
+            "name": "Differential Equations",
+            "units": 3
+          },
+          {
+            "name": "Operations Research 1",
+            "units": 3
+          },
+          {
+            "name": "Work Study and Measurement",
+            "units": 3
+          },
+          {
+            "name": "Manufacturing Processes",
+            "units": 3
+          },
+          {
+            "name": "Basic Electrical Engineering",
+            "units": 3
+          },
+          {
+            "name": "Quality Control",
+            "units": 2
+          },
+          {
+            "name": "Physical Education 4",
+            "units": 2
+          }
+        ]
+      },
+      "3-1": {
+        "units": 22,
+        "total": 31850,
+        "subjects": [
+          {
+            "name": "Operations Research 2",
+            "units": 3
+          },
+          {
+            "name": "Production Planning and Control",
+            "units": 3
+          },
+          {
+            "name": "Ergonomics and Human Factors Engineering",
+            "units": 3
+          },
+          {
+            "name": "Facilities Planning and Design",
+            "units": 3
+          },
+          {
+            "name": "Industrial Cost Analysis",
+            "units": 3
+          },
+          {
+            "name": "Methods Engineering",
+            "units": 3
+          },
+          {
+            "name": "Technopreneurship",
+            "units": 2
+          },
+          {
+            "name": "IE Elective 1",
+            "units": 2
+          }
+        ]
+      },
+      "3-2": {
+        "units": 22,
+        "total": 32050,
+        "subjects": [
+          {
+            "name": "Simulation Modeling",
+            "units": 3
+          },
+          {
+            "name": "Supply Chain Management",
+            "units": 3
+          },
+          {
+            "name": "Total Quality Management",
+            "units": 3
+          },
+          {
+            "name": "Systems Engineering",
+            "units": 3
+          },
+          {
+            "name": "Project Management",
+            "units": 3
+          },
+          {
+            "name": "Occupational Safety and Health",
+            "units": 3
+          },
+          {
+            "name": "Engineering Research Methods",
+            "units": 2
+          },
+          {
+            "name": "IE Elective 2",
+            "units": 2
+          }
+        ]
+      },
+      "4-1": {
+        "units": 20,
+        "total": 29350,
+        "subjects": [
+          {
+            "name": "Industrial Engineering Design 1",
+            "units": 3
+          },
+          {
+            "name": "Strategic Management",
+            "units": 3
+          },
+          {
+            "name": "Lean Manufacturing Systems",
+            "units": 3
+          },
+          {
+            "name": "Decision Analysis",
+            "units": 3
+          },
+          {
+            "name": "Research Project 1",
+            "units": 3
+          },
+          {
+            "name": "IE Elective 3",
+            "units": 3
+          },
+          {
+            "name": "Professional Practice and Ethics",
+            "units": 2
+          }
+        ]
+      },
+      "4-2": {
+        "units": 18,
+        "total": 26450,
+        "subjects": [
+          {
+            "name": "Industrial Engineering Design 2",
+            "units": 3
+          },
+          {
+            "name": "Industry Internship",
+            "units": 6
+          },
+          {
+            "name": "Research Project 2",
+            "units": 3
+          },
+          {
+            "name": "Advanced Production Systems",
+            "units": 3
+          },
+          {
+            "name": "Technology and Innovation Management",
+            "units": 3
+          }
+        ]
+      }
+    }
+  },
+  "BSARCH": {
+    "name": "Bachelor of Science in Architecture",
+    "rate": 1100,
+    "others": [
+      6400,
+      6800,
+      6200,
+      6500,
+      6700,
+      6700,
+      6200,
+      5700
+    ],
+    "terms": {
+      "1-1": {
+        "units": 22,
+        "total": 34150,
+        "subjects": [
+          {
+            "name": "Understanding the Self",
+            "units": 3
+          },
+          {
+            "name": "Mathematics in the Modern World",
+            "units": 3
+          },
+          {
+            "name": "Purposive Communication",
+            "units": 3
+          },
+          {
+            "name": "Architectural Design 1",
+            "units": 4
+          },
+          {
+            "name": "Freehand Drawing",
+            "units": 3
+          },
+          {
+            "name": "Visual Techniques",
+            "units": 3
+          },
+          {
+            "name": "History of Architecture 1",
+            "units": 1
+          },
+          {
+            "name": "Physical Education 1",
+            "units": 2
+          }
+        ]
+      },
+      "1-2": {
+        "units": 23,
+        "total": 35650,
+        "subjects": [
+          {
+            "name": "Readings in Philippine History",
+            "units": 3
+          },
+          {
+            "name": "The Contemporary World",
+            "units": 3
+          },
+          {
+            "name": "Architectural Design 2",
+            "units": 4
+          },
+          {
+            "name": "Architectural Graphics",
+            "units": 3
+          },
+          {
+            "name": "Building Materials and Construction",
+            "units": 3
+          },
+          {
+            "name": "Mathematics for Architecture",
+            "units": 3
+          },
+          {
+            "name": "History of Architecture 2",
+            "units": 2
+          },
+          {
+            "name": "Physical Education 2",
+            "units": 2
+          }
+        ]
+      },
+      "2-1": {
+        "units": 23,
+        "total": 35050,
+        "subjects": [
+          {
+            "name": "Ethics",
+            "units": 3
+          },
+          {
+            "name": "Architectural Design 3",
+            "units": 4
+          },
+          {
+            "name": "Theory of Architecture 1",
+            "units": 3
+          },
+          {
+            "name": "Building Technology 1",
+            "units": 3
+          },
+          {
+            "name": "Architectural Structures 1",
+            "units": 3
+          },
+          {
+            "name": "Building Utilities 1",
+            "units": 3
+          },
+          {
+            "name": "Computer-Aided Design",
+            "units": 2
+          },
+          {
+            "name": "Physical Education 3",
+            "units": 2
+          }
+        ]
+      },
+      "2-2": {
+        "units": 23,
+        "total": 35350,
+        "subjects": [
+          {
+            "name": "Science, Technology and Society",
+            "units": 3
+          },
+          {
+            "name": "Architectural Design 4",
+            "units": 4
+          },
+          {
+            "name": "Theory of Architecture 2",
+            "units": 3
+          },
+          {
+            "name": "Building Technology 2",
+            "units": 3
+          },
+          {
+            "name": "Architectural Structures 2",
+            "units": 3
+          },
+          {
+            "name": "Building Utilities 2",
+            "units": 3
+          },
+          {
+            "name": "Site Planning and Landscape Architecture",
+            "units": 2
+          },
+          {
+            "name": "Physical Education 4",
+            "units": 2
+          }
+        ]
+      },
+      "3-1": {
+        "units": 23,
+        "total": 35550,
+        "subjects": [
+          {
+            "name": "Architectural Design 5",
+            "units": 4
+          },
+          {
+            "name": "Architectural Interiors",
+            "units": 3
+          },
+          {
+            "name": "Building Laws and Regulations",
+            "units": 3
+          },
+          {
+            "name": "Professional Practice 1",
+            "units": 3
+          },
+          {
+            "name": "Architectural Structures 3",
+            "units": 3
+          },
+          {
+            "name": "Environmental Systems",
+            "units": 3
+          },
+          {
+            "name": "Urban Design 1",
+            "units": 2
+          },
+          {
+            "name": "Elective 1",
+            "units": 2
+          }
+        ]
+      },
+      "3-2": {
+        "units": 23,
+        "total": 35550,
+        "subjects": [
+          {
+            "name": "Architectural Design 6",
+            "units": 4
+          },
+          {
+            "name": "Site Development Planning",
+            "units": 3
+          },
+          {
+            "name": "Professional Practice 2",
+            "units": 3
+          },
+          {
+            "name": "Construction Management",
+            "units": 3
+          },
+          {
+            "name": "Advanced Building Technology",
+            "units": 3
+          },
+          {
+            "name": "Urban Design 2",
+            "units": 3
+          },
+          {
+            "name": "Architectural Research Methods",
+            "units": 2
+          },
+          {
+            "name": "Elective 2",
+            "units": 2
+          }
+        ]
+      },
+      "4-1": {
+        "units": 21,
+        "total": 32850,
+        "subjects": [
+          {
+            "name": "Architectural Design 7",
+            "units": 4
+          },
+          {
+            "name": "Comprehensive Architectural Design",
+            "units": 4
+          },
+          {
+            "name": "Architectural Research 1",
+            "units": 3
+          },
+          {
+            "name": "Project Planning and Development",
+            "units": 3
+          },
+          {
+            "name": "Professional Practice 3",
+            "units": 3
+          },
+          {
+            "name": "Architecture Elective 1",
+            "units": 2
+          },
+          {
+            "name": "Architecture Elective 2",
+            "units": 2
+          }
+        ]
+      },
+      "4-2": {
+        "units": 20,
+        "total": 31250,
+        "subjects": [
+          {
+            "name": "Architectural Design 8",
+            "units": 4
+          },
+          {
+            "name": "Architectural Research 2",
+            "units": 3
+          },
+          {
+            "name": "Architectural Internship",
+            "units": 6
+          },
+          {
+            "name": "Advanced Professional Practice",
+            "units": 3
+          },
+          {
+            "name": "Sustainable Architecture",
+            "units": 2
+          },
+          {
+            "name": "Architecture Elective 3",
+            "units": 2
+          }
+        ]
+      }
+    }
+  },
+  "BSBA-FM": {
+    "name": "Bachelor of Science in Business Administration major in Financial Management",
+    "rate": 850,
+    "others": [
+      2100,
+      2100,
+      1200,
+      1200,
+      1200,
+      1200,
+      1200,
+      1200
+    ],
+    "terms": {
+      "1-1": {
+        "units": 21,
+        "total": 23500,
+        "subjects": [
+          {
+            "name": "Understanding the Self",
+            "units": 3
+          },
+          {
+            "name": "Mathematics in the Modern World",
+            "units": 3
+          },
+          {
+            "name": "Purposive Communication",
+            "units": 3
+          },
+          {
+            "name": "Introduction to Business",
+            "units": 3
+          },
+          {
+            "name": "Fundamentals of Accounting",
+            "units": 3
+          },
+          {
+            "name": "Business Mathematics",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 1",
+            "units": 2
+          },
+          {
+            "name": "NSTP 1",
+            "units": 1
+          }
+        ]
+      },
+      "1-2": {
+        "units": 21,
+        "total": 23500,
+        "subjects": [
+          {
+            "name": "Readings in Philippine History",
+            "units": 3
+          },
+          {
+            "name": "The Contemporary World",
+            "units": 3
+          },
+          {
+            "name": "Financial Accounting and Reporting 1",
+            "units": 3
+          },
+          {
+            "name": "Principles of Management",
+            "units": 3
+          },
+          {
+            "name": "Microeconomics",
+            "units": 3
+          },
+          {
+            "name": "Business Statistics",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 2",
+            "units": 2
+          },
+          {
+            "name": "NSTP 2",
+            "units": 1
+          }
+        ]
+      },
+      "2-1": {
+        "units": 21,
+        "total": 22600,
+        "subjects": [
+          {
+            "name": "Ethics",
+            "units": 3
+          },
+          {
+            "name": "Financial Accounting and Reporting 2",
+            "units": 3
+          },
+          {
+            "name": "Macroeconomics",
+            "units": 3
+          },
+          {
+            "name": "Marketing Principles",
+            "units": 3
+          },
+          {
+            "name": "Business Finance",
+            "units": 3
+          },
+          {
+            "name": "Business Law",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 3",
+            "units": 2
+          },
+          {
+            "name": "Elective 1",
+            "units": 1
+          }
+        ]
+      },
+      "2-2": {
+        "units": 21,
+        "total": 22600,
+        "subjects": [
+          {
+            "name": "Science, Technology and Society",
+            "units": 3
+          },
+          {
+            "name": "Cost Accounting and Control",
+            "units": 3
+          },
+          {
+            "name": "Financial Management",
+            "units": 3
+          },
+          {
+            "name": "Operations Management",
+            "units": 3
+          },
+          {
+            "name": "Human Resource Management",
+            "units": 3
+          },
+          {
+            "name": "Taxation",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 4",
+            "units": 2
+          },
+          {
+            "name": "Elective 2",
+            "units": 1
+          }
+        ]
+      },
+      "3-1": {
+        "units": 21,
+        "total": 22600,
+        "subjects": [
+          {
+            "name": "Investment Analysis and Portfolio Management",
+            "units": 3
+          },
+          {
+            "name": "Financial Markets and Institutions",
+            "units": 3
+          },
+          {
+            "name": "Strategic Management",
+            "units": 3
+          },
+          {
+            "name": "Risk Management",
+            "units": 3
+          },
+          {
+            "name": "Management Accounting",
+            "units": 3
+          },
+          {
+            "name": "Business Research Methods",
+            "units": 3
+          },
+          {
+            "name": "Financial Management Elective 1",
+            "units": 3
+          }
+        ]
+      },
+      "3-2": {
+        "units": 21,
+        "total": 22600,
+        "subjects": [
+          {
+            "name": "Capital Markets",
+            "units": 3
+          },
+          {
+            "name": "Corporate Finance",
+            "units": 3
+          },
+          {
+            "name": "Credit and Collection Management",
+            "units": 3
+          },
+          {
+            "name": "Financial Analysis and Reporting",
+            "units": 3
+          },
+          {
+            "name": "Entrepreneurship",
+            "units": 3
+          },
+          {
+            "name": "Financial Management Elective 2",
+            "units": 3
+          },
+          {
+            "name": "Business Research 1",
+            "units": 3
+          }
+        ]
+      },
+      "4-1": {
+        "units": 18,
+        "total": 20050,
+        "subjects": [
+          {
+            "name": "Financial Planning and Analysis",
+            "units": 3
+          },
+          {
+            "name": "International Finance",
+            "units": 3
+          },
+          {
+            "name": "Treasury Management",
+            "units": 3
+          },
+          {
+            "name": "Business Research 2",
+            "units": 3
+          },
+          {
+            "name": "Financial Management Elective 3",
+            "units": 3
+          },
+          {
+            "name": "Professional Development",
+            "units": 3
+          }
+        ]
+      },
+      "4-2": {
+        "units": 18,
+        "total": 20050,
+        "subjects": [
+          {
+            "name": "Financial Management Seminar",
+            "units": 3
+          },
+          {
+            "name": "Strategic Financial Management",
+            "units": 3
+          },
+          {
+            "name": "Financial Management Internship",
+            "units": 6
+          },
+          {
+            "name": "Business Policy",
+            "units": 3
+          },
+          {
+            "name": "Financial Management Elective 4",
+            "units": 3
+          }
+        ]
+      }
+    }
+  },
+  "BSA": {
+    "name": "Bachelor of Science in Accountancy",
+    "rate": 900,
+    "others": [
+      2100,
+      2100,
+      1200,
+      1200,
+      1200,
+      1200,
+      1200,
+      1200
+    ],
+    "terms": {
+      "1-1": {
+        "units": 21,
+        "total": 24550,
+        "subjects": [
+          {
+            "name": "Understanding the Self",
+            "units": 3
+          },
+          {
+            "name": "Mathematics in the Modern World",
+            "units": 3
+          },
+          {
+            "name": "Purposive Communication",
+            "units": 3
+          },
+          {
+            "name": "Fundamentals of Accounting",
+            "units": 3
+          },
+          {
+            "name": "Business Mathematics",
+            "units": 3
+          },
+          {
+            "name": "Introduction to Business",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 1",
+            "units": 2
+          },
+          {
+            "name": "NSTP 1",
+            "units": 1
+          }
+        ]
+      },
+      "1-2": {
+        "units": 21,
+        "total": 24550,
+        "subjects": [
+          {
+            "name": "Readings in Philippine History",
+            "units": 3
+          },
+          {
+            "name": "The Contemporary World",
+            "units": 3
+          },
+          {
+            "name": "Financial Accounting and Reporting 1",
+            "units": 3
+          },
+          {
+            "name": "Business Statistics",
+            "units": 3
+          },
+          {
+            "name": "Principles of Management",
+            "units": 3
+          },
+          {
+            "name": "Microeconomics",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 2",
+            "units": 2
+          },
+          {
+            "name": "NSTP 2",
+            "units": 1
+          }
+        ]
+      },
+      "2-1": {
+        "units": 21,
+        "total": 23650,
+        "subjects": [
+          {
+            "name": "Ethics",
+            "units": 3
+          },
+          {
+            "name": "Financial Accounting and Reporting 2",
+            "units": 3
+          },
+          {
+            "name": "Conceptual Framework and Accounting Standards",
+            "units": 3
+          },
+          {
+            "name": "Cost Accounting and Control",
+            "units": 3
+          },
+          {
+            "name": "Taxation 1",
+            "units": 3
+          },
+          {
+            "name": "Business Law",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 3",
+            "units": 2
+          },
+          {
+            "name": "Elective 1",
+            "units": 1
+          }
+        ]
+      },
+      "2-2": {
+        "units": 21,
+        "total": 23650,
+        "subjects": [
+          {
+            "name": "Science, Technology and Society",
+            "units": 3
+          },
+          {
+            "name": "Intermediate Accounting 1",
+            "units": 3
+          },
+          {
+            "name": "Taxation 2",
+            "units": 3
+          },
+          {
+            "name": "Management Accounting",
+            "units": 3
+          },
+          {
+            "name": "Obligations and Contracts",
+            "units": 3
+          },
+          {
+            "name": "Financial Management",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 4",
+            "units": 2
+          },
+          {
+            "name": "Elective 2",
+            "units": 1
+          }
+        ]
+      },
+      "3-1": {
+        "units": 21,
+        "total": 23650,
+        "subjects": [
+          {
+            "name": "Intermediate Accounting 2",
+            "units": 3
+          },
+          {
+            "name": "Advanced Financial Accounting and Reporting 1",
+            "units": 3
+          },
+          {
+            "name": "Auditing and Assurance Principles",
+            "units": 3
+          },
+          {
+            "name": "Regulatory Framework for Business Transactions",
+            "units": 3
+          },
+          {
+            "name": "Accounting Information Systems",
+            "units": 3
+          },
+          {
+            "name": "Business Research Methods",
+            "units": 3
+          },
+          {
+            "name": "Accountancy Elective 1",
+            "units": 3
+          }
+        ]
+      },
+      "3-2": {
+        "units": 21,
+        "total": 23650,
+        "subjects": [
+          {
+            "name": "Intermediate Accounting 3",
+            "units": 3
+          },
+          {
+            "name": "Advanced Financial Accounting and Reporting 2",
+            "units": 3
+          },
+          {
+            "name": "Auditing and Assurance Applications",
+            "units": 3
+          },
+          {
+            "name": "Accounting for Special Transactions",
+            "units": 3
+          },
+          {
+            "name": "Strategic Cost Management",
+            "units": 3
+          },
+          {
+            "name": "Business Research 1",
+            "units": 3
+          },
+          {
+            "name": "Accountancy Elective 2",
+            "units": 3
+          }
+        ]
+      },
+      "4-1": {
+        "units": 18,
+        "total": 20950,
+        "subjects": [
+          {
+            "name": "Advanced Financial Accounting and Reporting 3",
+            "units": 3
+          },
+          {
+            "name": "Auditing and Assurance – Specialized Industries",
+            "units": 3
+          },
+          {
+            "name": "Taxation – Advanced Topics",
+            "units": 3
+          },
+          {
+            "name": "Business Research 2",
+            "units": 3
+          },
+          {
+            "name": "Accountancy Elective 3",
+            "units": 3
+          },
+          {
+            "name": "Professional Ethics and Responsibilities",
+            "units": 3
+          }
+        ]
+      },
+      "4-2": {
+        "units": 18,
+        "total": 20950,
+        "subjects": [
+          {
+            "name": "Auditing and Assurance – Integrated Review",
+            "units": 3
+          },
+          {
+            "name": "Accounting Research and Case Studies",
+            "units": 3
+          },
+          {
+            "name": "Accountancy Internship",
+            "units": 6
+          },
+          {
+            "name": "Strategic Business Analysis",
+            "units": 3
+          },
+          {
+            "name": "Integrated Accounting Applications",
+            "units": 3
+          }
+        ]
+      }
+    }
+  },
+  "BSBA-MM": {
+    "name": "Bachelor of Science in Business Administration major in Marketing Management",
+    "rate": 850,
+    "others": [
+      2100,
+      2100,
+      1200,
+      1200,
+      1200,
+      1200,
+      1200,
+      1200
+    ],
+    "terms": {
+      "1-1": {
+        "units": 21,
+        "total": 23500,
+        "subjects": [
+          {
+            "name": "Understanding the Self",
+            "units": 3
+          },
+          {
+            "name": "Mathematics in the Modern World",
+            "units": 3
+          },
+          {
+            "name": "Purposive Communication",
+            "units": 3
+          },
+          {
+            "name": "Introduction to Business",
+            "units": 3
+          },
+          {
+            "name": "Fundamentals of Accounting",
+            "units": 3
+          },
+          {
+            "name": "Business Mathematics",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 1",
+            "units": 2
+          },
+          {
+            "name": "NSTP 1",
+            "units": 1
+          }
+        ]
+      },
+      "1-2": {
+        "units": 21,
+        "total": 23500,
+        "subjects": [
+          {
+            "name": "Readings in Philippine History",
+            "units": 3
+          },
+          {
+            "name": "The Contemporary World",
+            "units": 3
+          },
+          {
+            "name": "Principles of Management",
+            "units": 3
+          },
+          {
+            "name": "Microeconomics",
+            "units": 3
+          },
+          {
+            "name": "Business Statistics",
+            "units": 3
+          },
+          {
+            "name": "Marketing Principles",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 2",
+            "units": 2
+          },
+          {
+            "name": "NSTP 2",
+            "units": 1
+          }
+        ]
+      },
+      "2-1": {
+        "units": 21,
+        "total": 22600,
+        "subjects": [
+          {
+            "name": "Ethics",
+            "units": 3
+          },
+          {
+            "name": "Macroeconomics",
+            "units": 3
+          },
+          {
+            "name": "Consumer Behavior",
+            "units": 3
+          },
+          {
+            "name": "Marketing Research",
+            "units": 3
+          },
+          {
+            "name": "Business Law",
+            "units": 3
+          },
+          {
+            "name": "Financial Management",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 3",
+            "units": 2
+          },
+          {
+            "name": "Elective 1",
+            "units": 1
+          }
+        ]
+      },
+      "2-2": {
+        "units": 21,
+        "total": 22600,
+        "subjects": [
+          {
+            "name": "Science, Technology and Society",
+            "units": 3
+          },
+          {
+            "name": "Advertising and Promotion",
+            "units": 3
+          },
+          {
+            "name": "Retail Management",
+            "units": 3
+          },
+          {
+            "name": "Sales Management",
+            "units": 3
+          },
+          {
+            "name": "Human Resource Management",
+            "units": 3
+          },
+          {
+            "name": "Operations Management",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 4",
+            "units": 2
+          },
+          {
+            "name": "Elective 2",
+            "units": 1
+          }
+        ]
+      },
+      "3-1": {
+        "units": 21,
+        "total": 22600,
+        "subjects": [
+          {
+            "name": "Strategic Marketing Management",
+            "units": 3
+          },
+          {
+            "name": "Digital Marketing",
+            "units": 3
+          },
+          {
+            "name": "Product Management",
+            "units": 3
+          },
+          {
+            "name": "Brand Management",
+            "units": 3
+          },
+          {
+            "name": "Integrated Marketing Communications",
+            "units": 3
+          },
+          {
+            "name": "Business Research Methods",
+            "units": 3
+          },
+          {
+            "name": "Marketing Elective 1",
+            "units": 3
+          }
+        ]
+      },
+      "3-2": {
+        "units": 21,
+        "total": 22600,
+        "subjects": [
+          {
+            "name": "Services Marketing",
+            "units": 3
+          },
+          {
+            "name": "International Marketing",
+            "units": 3
+          },
+          {
+            "name": "E-Commerce and Online Business",
+            "units": 3
+          },
+          {
+            "name": "Marketing Analytics",
+            "units": 3
+          },
+          {
+            "name": "Entrepreneurship",
+            "units": 3
+          },
+          {
+            "name": "Business Research 1",
+            "units": 3
+          },
+          {
+            "name": "Marketing Elective 2",
+            "units": 3
+          }
+        ]
+      },
+      "4-1": {
+        "units": 18,
+        "total": 20050,
+        "subjects": [
+          {
+            "name": "Marketing Strategy and Planning",
+            "units": 3
+          },
+          {
+            "name": "Public Relations",
+            "units": 3
+          },
+          {
+            "name": "Strategic Business Management",
+            "units": 3
+          },
+          {
+            "name": "Business Research 2",
+            "units": 3
+          },
+          {
+            "name": "Marketing Elective 3",
+            "units": 3
+          },
+          {
+            "name": "Professional Development",
+            "units": 3
+          }
+        ]
+      },
+      "4-2": {
+        "units": 18,
+        "total": 20050,
+        "subjects": [
+          {
+            "name": "Marketing Management Seminar",
+            "units": 3
+          },
+          {
+            "name": "Marketing Campaign Development",
+            "units": 3
+          },
+          {
+            "name": "Marketing Internship",
+            "units": 6
+          },
+          {
+            "name": "Business Policy",
+            "units": 3
+          },
+          {
+            "name": "Marketing Elective 4",
+            "units": 3
+          }
+        ]
+      }
+    }
+  },
+  "BSHM": {
+    "name": "Bachelor of Science in Hospitality Management",
+    "rate": 950,
+    "others": [
+      5000,
+      5400,
+      4800,
+      4800,
+      4800,
+      4800,
+      4100,
+      3300
+    ],
+    "terms": {
+      "1-1": {
+        "units": 21,
+        "total": 28500,
+        "subjects": [
+          {
+            "name": "Understanding the Self",
+            "units": 3
+          },
+          {
+            "name": "Mathematics in the Modern World",
+            "units": 3
+          },
+          {
+            "name": "Purposive Communication",
+            "units": 3
+          },
+          {
+            "name": "Introduction to Hospitality Management",
+            "units": 3
+          },
+          {
+            "name": "Fundamentals of Food and Beverage Services",
+            "units": 3
+          },
+          {
+            "name": "Kitchen Essentials and Basic Food Preparation",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 1",
+            "units": 2
+          },
+          {
+            "name": "NSTP 1",
+            "units": 1
+          }
+        ]
+      },
+      "1-2": {
+        "units": 22,
+        "total": 29850,
+        "subjects": [
+          {
+            "name": "Readings in Philippine History",
+            "units": 3
+          },
+          {
+            "name": "The Contemporary World",
+            "units": 3
+          },
+          {
+            "name": "Food Safety and Sanitation",
+            "units": 3
+          },
+          {
+            "name": "Front Office Operations",
+            "units": 3
+          },
+          {
+            "name": "Housekeeping Operations",
+            "units": 3
+          },
+          {
+            "name": "Basic Baking and Pastry",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 2",
+            "units": 2
+          },
+          {
+            "name": "NSTP 2",
+            "units": 2
+          }
+        ]
+      },
+      "2-1": {
+        "units": 22,
+        "total": 29250,
+        "subjects": [
+          {
+            "name": "Ethics",
+            "units": 3
+          },
+          {
+            "name": "Hospitality Marketing",
+            "units": 3
+          },
+          {
+            "name": "Food and Beverage Cost Control",
+            "units": 3
+          },
+          {
+            "name": "Culinary Arts 1",
+            "units": 3
+          },
+          {
+            "name": "Hotel and Restaurant Accounting",
+            "units": 3
+          },
+          {
+            "name": "Tourism Principles and Practices",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 3",
+            "units": 2
+          },
+          {
+            "name": "Elective 1",
+            "units": 2
+          }
+        ]
+      },
+      "2-2": {
+        "units": 22,
+        "total": 29250,
+        "subjects": [
+          {
+            "name": "Science, Technology and Society",
+            "units": 3
+          },
+          {
+            "name": "Hospitality Human Resource Management",
+            "units": 3
+          },
+          {
+            "name": "Culinary Arts 2",
+            "units": 3
+          },
+          {
+            "name": "Rooms Division Management",
+            "units": 3
+          },
+          {
+            "name": "Events Management",
+            "units": 3
+          },
+          {
+            "name": "Hospitality Facilities Management",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 4",
+            "units": 2
+          },
+          {
+            "name": "Elective 2",
+            "units": 2
+          }
+        ]
+      },
+      "3-1": {
+        "units": 22,
+        "total": 29250,
+        "subjects": [
+          {
+            "name": "Hotel Operations Management",
+            "units": 3
+          },
+          {
+            "name": "Restaurant Management",
+            "units": 3
+          },
+          {
+            "name": "Beverage Management",
+            "units": 3
+          },
+          {
+            "name": "Hospitality Law",
+            "units": 3
+          },
+          {
+            "name": "Hospitality Entrepreneurship",
+            "units": 3
+          },
+          {
+            "name": "Quality Service Management",
+            "units": 3
+          },
+          {
+            "name": "Hospitality Research Methods",
+            "units": 2
+          },
+          {
+            "name": "HM Elective 1",
+            "units": 2
+          }
+        ]
+      },
+      "3-2": {
+        "units": 22,
+        "total": 29250,
+        "subjects": [
+          {
+            "name": "Strategic Hospitality Management",
+            "units": 3
+          },
+          {
+            "name": "International Hospitality Operations",
+            "units": 3
+          },
+          {
+            "name": "Advanced Culinary Operations",
+            "units": 3
+          },
+          {
+            "name": "Convention and Exhibition Management",
+            "units": 3
+          },
+          {
+            "name": "Revenue Management",
+            "units": 3
+          },
+          {
+            "name": "Hospitality Technology Systems",
+            "units": 3
+          },
+          {
+            "name": "Research Project 1",
+            "units": 2
+          },
+          {
+            "name": "HM Elective 2",
+            "units": 2
+          }
+        ]
+      },
+      "4-1": {
+        "units": 20,
+        "total": 26650,
+        "subjects": [
+          {
+            "name": "Hospitality Management Seminar",
+            "units": 3
+          },
+          {
+            "name": "Hospitality Business Planning",
+            "units": 3
+          },
+          {
+            "name": "Research Project 2",
+            "units": 3
+          },
+          {
+            "name": "Advanced Hotel and Restaurant Operations",
+            "units": 3
+          },
+          {
+            "name": "Professional Development",
+            "units": 2
+          },
+          {
+            "name": "HM Elective 3",
+            "units": 3
+          },
+          {
+            "name": "Hospitality Internship Preparation",
+            "units": 3
+          }
+        ]
+      },
+      "4-2": {
+        "units": 18,
+        "total": 23950,
+        "subjects": [
+          {
+            "name": "Hospitality Internship",
+            "units": 6
+          },
+          {
+            "name": "Strategic Hospitality Leadership",
+            "units": 3
+          },
+          {
+            "name": "Hospitality Trends and Innovation",
+            "units": 3
+          },
+          {
+            "name": "Hospitality Management Integration",
+            "units": 3
+          },
+          {
+            "name": "Hospitality Elective 4",
+            "units": 3
+          }
+        ]
+      }
+    }
+  },
+  "BSN": {
+    "name": "Bachelor of Science in Nursing",
+    "rate": 1200,
+    "others": [
+      5900,
+      6500,
+      6000,
+      6300,
+      6600,
+      6800,
+      6300,
+      5300
+    ],
+    "terms": {
+      "1-1": {
+        "units": 22,
+        "total": 35850,
+        "subjects": [
+          {
+            "name": "Understanding the Self",
+            "units": 3
+          },
+          {
+            "name": "Mathematics in the Modern World",
+            "units": 3
+          },
+          {
+            "name": "Purposive Communication",
+            "units": 3
+          },
+          {
+            "name": "Anatomy and Physiology",
+            "units": 3
+          },
+          {
+            "name": "Theoretical Foundations in Nursing",
+            "units": 3
+          },
+          {
+            "name": "Health Assessment",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 1",
+            "units": 2
+          },
+          {
+            "name": "NSTP 1",
+            "units": 2
+          }
+        ]
+      },
+      "1-2": {
+        "units": 23,
+        "total": 37650,
+        "subjects": [
+          {
+            "name": "Readings in Philippine History",
+            "units": 3
+          },
+          {
+            "name": "The Contemporary World",
+            "units": 3
+          },
+          {
+            "name": "Fundamentals of Nursing Practice 1",
+            "units": 3
+          },
+          {
+            "name": "Biochemistry",
+            "units": 3
+          },
+          {
+            "name": "Microbiology and Parasitology",
+            "units": 3
+          },
+          {
+            "name": "Nutrition and Diet Therapy",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 2",
+            "units": 2
+          },
+          {
+            "name": "NSTP 2",
+            "units": 3
+          }
+        ]
+      },
+      "2-1": {
+        "units": 23,
+        "total": 37150,
+        "subjects": [
+          {
+            "name": "Ethics",
+            "units": 3
+          },
+          {
+            "name": "Fundamentals of Nursing Practice 2",
+            "units": 3
+          },
+          {
+            "name": "Pharmacology",
+            "units": 3
+          },
+          {
+            "name": "Health Education",
+            "units": 3
+          },
+          {
+            "name": "Community Health Nursing 1",
+            "units": 3
+          },
+          {
+            "name": "Nursing Informatics",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 3",
+            "units": 2
+          },
+          {
+            "name": "Nursing Elective 1",
+            "units": 3
+          }
+        ]
+      },
+      "2-2": {
+        "units": 23,
+        "total": 37450,
+        "subjects": [
+          {
+            "name": "Science, Technology and Society",
+            "units": 3
+          },
+          {
+            "name": "Maternal and Child Nursing 1",
+            "units": 3
+          },
+          {
+            "name": "Medical-Surgical Nursing 1",
+            "units": 3
+          },
+          {
+            "name": "Community Health Nursing 2",
+            "units": 3
+          },
+          {
+            "name": "Pathophysiology",
+            "units": 3
+          },
+          {
+            "name": "Nursing Research 1",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 4",
+            "units": 2
+          },
+          {
+            "name": "Nursing Elective 2",
+            "units": 3
+          }
+        ]
+      },
+      "3-1": {
+        "units": 23,
+        "total": 37750,
+        "subjects": [
+          {
+            "name": "Maternal and Child Nursing 2",
+            "units": 3
+          },
+          {
+            "name": "Medical-Surgical Nursing 2",
+            "units": 3
+          },
+          {
+            "name": "Mental Health and Psychiatric Nursing",
+            "units": 3
+          },
+          {
+            "name": "Nursing Research 2",
+            "units": 3
+          },
+          {
+            "name": "Nursing Leadership and Management 1",
+            "units": 3
+          },
+          {
+            "name": "Related Learning Experience 1",
+            "units": 3
+          },
+          {
+            "name": "Nursing Elective 3",
+            "units": 2
+          },
+          {
+            "name": "Professional Development",
+            "units": 3
+          }
+        ]
+      },
+      "3-2": {
+        "units": 23,
+        "total": 37950,
+        "subjects": [
+          {
+            "name": "Medical-Surgical Nursing 3",
+            "units": 3
+          },
+          {
+            "name": "Care of Older Adults",
+            "units": 3
+          },
+          {
+            "name": "Nursing Leadership and Management 2",
+            "units": 3
+          },
+          {
+            "name": "Community Health Nursing 3",
+            "units": 3
+          },
+          {
+            "name": "Related Learning Experience 2",
+            "units": 4
+          },
+          {
+            "name": "Nursing Research Project",
+            "units": 3
+          },
+          {
+            "name": "Nursing Elective 4",
+            "units": 2
+          },
+          {
+            "name": "Professional Issues in Nursing",
+            "units": 2
+          }
+        ]
+      },
+      "4-1": {
+        "units": 21,
+        "total": 35050,
+        "subjects": [
+          {
+            "name": "Medical-Surgical Nursing 4",
+            "units": 3
+          },
+          {
+            "name": "Critical Care Nursing",
+            "units": 3
+          },
+          {
+            "name": "Emergency and Disaster Nursing",
+            "units": 3
+          },
+          {
+            "name": "Nursing Internship 1",
+            "units": 6
+          },
+          {
+            "name": "Nursing Seminar",
+            "units": 3
+          },
+          {
+            "name": "Nursing Elective 5",
+            "units": 3
+          }
+        ]
+      },
+      "4-2": {
+        "units": 18,
+        "total": 30450,
+        "subjects": [
+          {
+            "name": "Nursing Internship 2",
+            "units": 9
+          },
+          {
+            "name": "Comprehensive Nursing Review",
+            "units": 3
+          },
+          {
+            "name": "Nursing Management Integration",
+            "units": 3
+          },
+          {
+            "name": "Professional Nursing Practice",
+            "units": 3
+          }
+        ]
+      }
+    }
+  },
+  "BSMT": {
+    "name": "Bachelor of Science in Medical Technology / Medical Laboratory Science",
+    "rate": 1200,
+    "others": [
+      5900,
+      6500,
+      6000,
+      6300,
+      6600,
+      6800,
+      6300,
+      5300
+    ],
+    "terms": {
+      "1-1": {
+        "units": 22,
+        "total": 35850,
+        "subjects": [
+          {
+            "name": "Understanding the Self",
+            "units": 3
+          },
+          {
+            "name": "Mathematics in the Modern World",
+            "units": 3
+          },
+          {
+            "name": "Purposive Communication",
+            "units": 3
+          },
+          {
+            "name": "General Biology",
+            "units": 3
+          },
+          {
+            "name": "General Chemistry 1",
+            "units": 3
+          },
+          {
+            "name": "Anatomy and Physiology",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 1",
+            "units": 2
+          },
+          {
+            "name": "NSTP 1",
+            "units": 2
+          }
+        ]
+      },
+      "1-2": {
+        "units": 23,
+        "total": 37650,
+        "subjects": [
+          {
+            "name": "Readings in Philippine History",
+            "units": 3
+          },
+          {
+            "name": "The Contemporary World",
+            "units": 3
+          },
+          {
+            "name": "General Chemistry 2",
+            "units": 3
+          },
+          {
+            "name": "Organic Chemistry",
+            "units": 3
+          },
+          {
+            "name": "Biochemistry",
+            "units": 3
+          },
+          {
+            "name": "Medical Terminology",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 2",
+            "units": 2
+          },
+          {
+            "name": "NSTP 2",
+            "units": 3
+          }
+        ]
+      },
+      "2-1": {
+        "units": 23,
+        "total": 37150,
+        "subjects": [
+          {
+            "name": "Ethics",
+            "units": 3
+          },
+          {
+            "name": "Analytical Chemistry",
+            "units": 3
+          },
+          {
+            "name": "Microbiology",
+            "units": 3
+          },
+          {
+            "name": "Parasitology",
+            "units": 3
+          },
+          {
+            "name": "Human Anatomy and Physiology",
+            "units": 3
+          },
+          {
+            "name": "Clinical Laboratory Science 1",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 3",
+            "units": 2
+          },
+          {
+            "name": "Medical Technology Elective 1",
+            "units": 3
+          }
+        ]
+      },
+      "2-2": {
+        "units": 23,
+        "total": 37450,
+        "subjects": [
+          {
+            "name": "Science, Technology and Society",
+            "units": 3
+          },
+          {
+            "name": "Hematology 1",
+            "units": 3
+          },
+          {
+            "name": "Clinical Chemistry 1",
+            "units": 3
+          },
+          {
+            "name": "Immunology and Serology",
+            "units": 3
+          },
+          {
+            "name": "Histology and Cytology",
+            "units": 3
+          },
+          {
+            "name": "Clinical Microscopy",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 4",
+            "units": 2
+          },
+          {
+            "name": "Medical Technology Elective 2",
+            "units": 3
+          }
+        ]
+      },
+      "3-1": {
+        "units": 23,
+        "total": 37750,
+        "subjects": [
+          {
+            "name": "Hematology 2",
+            "units": 3
+          },
+          {
+            "name": "Clinical Chemistry 2",
+            "units": 3
+          },
+          {
+            "name": "Blood Banking and Transfusion Medicine",
+            "units": 3
+          },
+          {
+            "name": "Bacteriology",
+            "units": 3
+          },
+          {
+            "name": "Mycology and Virology",
+            "units": 3
+          },
+          {
+            "name": "Laboratory Management",
+            "units": 3
+          },
+          {
+            "name": "Medical Technology Research 1",
+            "units": 3
+          },
+          {
+            "name": "Professional Ethics",
+            "units": 2
+          }
+        ]
+      },
+      "3-2": {
+        "units": 23,
+        "total": 37950,
+        "subjects": [
+          {
+            "name": "Clinical Parasitology",
+            "units": 3
+          },
+          {
+            "name": "Advanced Clinical Chemistry",
+            "units": 3
+          },
+          {
+            "name": "Advanced Hematology",
+            "units": 3
+          },
+          {
+            "name": "Molecular Diagnostics",
+            "units": 3
+          },
+          {
+            "name": "Histopathologic Techniques",
+            "units": 3
+          },
+          {
+            "name": "Medical Technology Research 2",
+            "units": 3
+          },
+          {
+            "name": "Quality Assurance in the Laboratory",
+            "units": 3
+          },
+          {
+            "name": "Medical Technology Elective 3",
+            "units": 2
+          }
+        ]
+      },
+      "4-1": {
+        "units": 21,
+        "total": 35050,
+        "subjects": [
+          {
+            "name": "Clinical Internship 1",
+            "units": 6
+          },
+          {
+            "name": "Clinical Internship 2",
+            "units": 6
+          },
+          {
+            "name": "Clinical Laboratory Management",
+            "units": 3
+          },
+          {
+            "name": "Research Project",
+            "units": 3
+          },
+          {
+            "name": "Medical Technology Seminar",
+            "units": 3
+          }
+        ]
+      },
+      "4-2": {
+        "units": 18,
+        "total": 30450,
+        "subjects": [
+          {
+            "name": "Clinical Internship 3",
+            "units": 9
+          },
+          {
+            "name": "Clinical Internship 4",
+            "units": 6
+          },
+          {
+            "name": "Comprehensive Medical Technology Review",
+            "units": 3
+          }
+        ]
+      }
+    }
+  },
+  "BSPHARM": {
+    "name": "Bachelor of Science in Pharmacy",
+    "rate": 1200,
+    "others": [
+      5900,
+      6500,
+      6000,
+      6300,
+      6600,
+      6800,
+      6300,
+      5300
+    ],
+    "terms": {
+      "1-1": {
+        "units": 22,
+        "total": 35850,
+        "subjects": [
+          {
+            "name": "Understanding the Self",
+            "units": 3
+          },
+          {
+            "name": "Mathematics in the Modern World",
+            "units": 3
+          },
+          {
+            "name": "Purposive Communication",
+            "units": 3
+          },
+          {
+            "name": "General Chemistry 1",
+            "units": 3
+          },
+          {
+            "name": "General Biology",
+            "units": 3
+          },
+          {
+            "name": "Introduction to Pharmacy",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 1",
+            "units": 2
+          },
+          {
+            "name": "NSTP 1",
+            "units": 2
+          }
+        ]
+      },
+      "1-2": {
+        "units": 23,
+        "total": 37650,
+        "subjects": [
+          {
+            "name": "Readings in Philippine History",
+            "units": 3
+          },
+          {
+            "name": "The Contemporary World",
+            "units": 3
+          },
+          {
+            "name": "General Chemistry 2",
+            "units": 3
+          },
+          {
+            "name": "Organic Chemistry 1",
+            "units": 3
+          },
+          {
+            "name": "Anatomy and Physiology",
+            "units": 3
+          },
+          {
+            "name": "Pharmaceutical Calculations",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 2",
+            "units": 2
+          },
+          {
+            "name": "NSTP 2",
+            "units": 3
+          }
+        ]
+      },
+      "2-1": {
+        "units": 23,
+        "total": 37150,
+        "subjects": [
+          {
+            "name": "Ethics",
+            "units": 3
+          },
+          {
+            "name": "Organic Chemistry 2",
+            "units": 3
+          },
+          {
+            "name": "Biochemistry",
+            "units": 3
+          },
+          {
+            "name": "Pharmaceutical Botany and Pharmacognosy",
+            "units": 3
+          },
+          {
+            "name": "Microbiology and Parasitology",
+            "units": 3
+          },
+          {
+            "name": "Pharmaceutical Analysis 1",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 3",
+            "units": 2
+          },
+          {
+            "name": "Pharmacy Elective 1",
+            "units": 3
+          }
+        ]
+      },
+      "2-2": {
+        "units": 23,
+        "total": 37450,
+        "subjects": [
+          {
+            "name": "Science, Technology and Society",
+            "units": 3
+          },
+          {
+            "name": "Pharmacology 1",
+            "units": 3
+          },
+          {
+            "name": "Pharmaceutical Analysis 2",
+            "units": 3
+          },
+          {
+            "name": "Physical Pharmacy",
+            "units": 3
+          },
+          {
+            "name": "Dispensing and Community Pharmacy",
+            "units": 3
+          },
+          {
+            "name": "Pharmaceutical Dosage Forms",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 4",
+            "units": 2
+          },
+          {
+            "name": "Pharmacy Elective 2",
+            "units": 3
+          }
+        ]
+      },
+      "3-1": {
+        "units": 23,
+        "total": 37750,
+        "subjects": [
+          {
+            "name": "Pharmacology 2",
+            "units": 3
+          },
+          {
+            "name": "Medicinal Chemistry 1",
+            "units": 3
+          },
+          {
+            "name": "Pharmacognosy and Phytochemistry",
+            "units": 3
+          },
+          {
+            "name": "Hospital Pharmacy",
+            "units": 3
+          },
+          {
+            "name": "Pharmaceutical Technology 1",
+            "units": 3
+          },
+          {
+            "name": "Pharmacy Practice 1",
+            "units": 3
+          },
+          {
+            "name": "Pharmacy Research 1",
+            "units": 3
+          },
+          {
+            "name": "Professional Ethics",
+            "units": 2
+          }
+        ]
+      },
+      "3-2": {
+        "units": 23,
+        "total": 37950,
+        "subjects": [
+          {
+            "name": "Medicinal Chemistry 2",
+            "units": 3
+          },
+          {
+            "name": "Pharmaceutical Technology 2",
+            "units": 3
+          },
+          {
+            "name": "Clinical Pharmacy",
+            "units": 3
+          },
+          {
+            "name": "Toxicology",
+            "units": 3
+          },
+          {
+            "name": "Pharmacy Administration and Management",
+            "units": 3
+          },
+          {
+            "name": "Pharmacy Practice 2",
+            "units": 3
+          },
+          {
+            "name": "Pharmacy Research 2",
+            "units": 3
+          },
+          {
+            "name": "Pharmacy Elective 3",
+            "units": 2
+          }
+        ]
+      },
+      "4-1": {
+        "units": 21,
+        "total": 35050,
+        "subjects": [
+          {
+            "name": "Pharmacy Internship 1",
+            "units": 6
+          },
+          {
+            "name": "Pharmacy Internship 2",
+            "units": 6
+          },
+          {
+            "name": "Advanced Pharmacotherapy",
+            "units": 3
+          },
+          {
+            "name": "Pharmaceutical Care",
+            "units": 3
+          },
+          {
+            "name": "Pharmacy Seminar",
+            "units": 3
+          }
+        ]
+      },
+      "4-2": {
+        "units": 18,
+        "total": 30450,
+        "subjects": [
+          {
+            "name": "Pharmacy Internship 3",
+            "units": 9
+          },
+          {
+            "name": "Pharmacy Internship 4",
+            "units": 6
+          },
+          {
+            "name": "Comprehensive Pharmacy Review",
+            "units": 3
+          }
+        ]
+      }
+    }
+  },
+  "BSPSYCH": {
+    "name": "Bachelor of Science in Psychology",
+    "rate": 900,
+    "others": [
+      2900,
+      3100,
+      2400,
+      2400,
+      2400,
+      2600,
+      2400,
+      2200
+    ],
+    "terms": {
+      "1-1": {
+        "units": 21,
+        "total": 25350,
+        "subjects": [
+          {
+            "name": "Understanding the Self",
+            "units": 3
+          },
+          {
+            "name": "Mathematics in the Modern World",
+            "units": 3
+          },
+          {
+            "name": "Purposive Communication",
+            "units": 3
+          },
+          {
+            "name": "Introduction to Psychology",
+            "units": 3
+          },
+          {
+            "name": "General Psychology",
+            "units": 3
+          },
+          {
+            "name": "Biological Science",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 1",
+            "units": 2
+          },
+          {
+            "name": "NSTP 1",
+            "units": 1
+          }
+        ]
+      },
+      "1-2": {
+        "units": 21,
+        "total": 25550,
+        "subjects": [
+          {
+            "name": "Readings in Philippine History",
+            "units": 3
+          },
+          {
+            "name": "The Contemporary World",
+            "units": 3
+          },
+          {
+            "name": "Developmental Psychology",
+            "units": 3
+          },
+          {
+            "name": "Statistics for Psychology",
+            "units": 3
+          },
+          {
+            "name": "Social Psychology",
+            "units": 3
+          },
+          {
+            "name": "Psychological Assessment 1",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 2",
+            "units": 2
+          },
+          {
+            "name": "NSTP 2",
+            "units": 1
+          }
+        ]
+      },
+      "2-1": {
+        "units": 21,
+        "total": 24850,
+        "subjects": [
+          {
+            "name": "Ethics",
+            "units": 3
+          },
+          {
+            "name": "Abnormal Psychology",
+            "units": 3
+          },
+          {
+            "name": "Cognitive Psychology",
+            "units": 3
+          },
+          {
+            "name": "Experimental Psychology",
+            "units": 3
+          },
+          {
+            "name": "Personality Theories",
+            "units": 3
+          },
+          {
+            "name": "Psychological Assessment 2",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 3",
+            "units": 2
+          },
+          {
+            "name": "Elective 1",
+            "units": 1
+          }
+        ]
+      },
+      "2-2": {
+        "units": 21,
+        "total": 24850,
+        "subjects": [
+          {
+            "name": "Science, Technology and Society",
+            "units": 3
+          },
+          {
+            "name": "Physiological Psychology",
+            "units": 3
+          },
+          {
+            "name": "Industrial and Organizational Psychology",
+            "units": 3
+          },
+          {
+            "name": "Psychological Research 1",
+            "units": 3
+          },
+          {
+            "name": "Theories of Counseling",
+            "units": 3
+          },
+          {
+            "name": "Psychological Assessment 3",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 4",
+            "units": 2
+          },
+          {
+            "name": "Elective 2",
+            "units": 1
+          }
+        ]
+      },
+      "3-1": {
+        "units": 21,
+        "total": 24850,
+        "subjects": [
+          {
+            "name": "Clinical Psychology",
+            "units": 3
+          },
+          {
+            "name": "Educational Psychology",
+            "units": 3
+          },
+          {
+            "name": "Psychological Research 2",
+            "units": 3
+          },
+          {
+            "name": "Psychological Testing and Evaluation",
+            "units": 3
+          },
+          {
+            "name": "Community Psychology",
+            "units": 3
+          },
+          {
+            "name": "Human Resource Development",
+            "units": 3
+          },
+          {
+            "name": "Psychology Elective 1",
+            "units": 3
+          }
+        ]
+      },
+      "3-2": {
+        "units": 21,
+        "total": 25050,
+        "subjects": [
+          {
+            "name": "Counseling Psychology",
+            "units": 3
+          },
+          {
+            "name": "Forensic Psychology",
+            "units": 3
+          },
+          {
+            "name": "Neuropsychology",
+            "units": 3
+          },
+          {
+            "name": "Psychological Research 3",
+            "units": 3
+          },
+          {
+            "name": "Psychological Intervention",
+            "units": 3
+          },
+          {
+            "name": "Psychology of Learning",
+            "units": 3
+          },
+          {
+            "name": "Psychology Elective 2",
+            "units": 3
+          }
+        ]
+      },
+      "4-1": {
+        "units": 18,
+        "total": 22150,
+        "subjects": [
+          {
+            "name": "Thesis Writing 1",
+            "units": 3
+          },
+          {
+            "name": "Advanced Psychological Assessment",
+            "units": 3
+          },
+          {
+            "name": "Psychological Internship Preparation",
+            "units": 3
+          },
+          {
+            "name": "Professional Ethics in Psychology",
+            "units": 3
+          },
+          {
+            "name": "Psychology Elective 3",
+            "units": 3
+          },
+          {
+            "name": "Seminar in Psychology",
+            "units": 3
+          }
+        ]
+      },
+      "4-2": {
+        "units": 18,
+        "total": 21950,
+        "subjects": [
+          {
+            "name": "Thesis Writing 2",
+            "units": 3
+          },
+          {
+            "name": "Psychology Internship",
+            "units": 6
+          },
+          {
+            "name": "Psychological Practice and Application",
+            "units": 3
+          },
+          {
+            "name": "Contemporary Issues in Psychology",
+            "units": 3
+          },
+          {
+            "name": "Psychology Elective 4",
+            "units": 3
+          }
+        ]
+      }
+    }
+  },
+  "BSCRIM": {
+    "name": "Bachelor of Science in Criminology",
+    "rate": 900,
+    "others": [
+      3500,
+      3700,
+      3100,
+      3400,
+      3400,
+      3600,
+      3300,
+      2800
+    ],
+    "terms": {
+      "1-1": {
+        "units": 21,
+        "total": 25950,
+        "subjects": [
+          {
+            "name": "Understanding the Self",
+            "units": 3
+          },
+          {
+            "name": "Mathematics in the Modern World",
+            "units": 3
+          },
+          {
+            "name": "Purposive Communication",
+            "units": 3
+          },
+          {
+            "name": "Introduction to Criminology",
+            "units": 3
+          },
+          {
+            "name": "Philippine Criminal Justice System",
+            "units": 3
+          },
+          {
+            "name": "Fundamentals of Criminal Law",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 1",
+            "units": 2
+          },
+          {
+            "name": "NSTP 1",
+            "units": 1
+          }
+        ]
+      },
+      "1-2": {
+        "units": 22,
+        "total": 27050,
+        "subjects": [
+          {
+            "name": "Readings in Philippine History",
+            "units": 3
+          },
+          {
+            "name": "The Contemporary World",
+            "units": 3
+          },
+          {
+            "name": "Criminal Law 1",
+            "units": 3
+          },
+          {
+            "name": "Introduction to Law Enforcement Administration",
+            "units": 3
+          },
+          {
+            "name": "Crime Detection and Investigation",
+            "units": 3
+          },
+          {
+            "name": "Forensic Science 1",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 2",
+            "units": 2
+          },
+          {
+            "name": "NSTP 2",
+            "units": 2
+          }
+        ]
+      },
+      "2-1": {
+        "units": 22,
+        "total": 26450,
+        "subjects": [
+          {
+            "name": "Ethics",
+            "units": 3
+          },
+          {
+            "name": "Criminal Law 2",
+            "units": 3
+          },
+          {
+            "name": "Police Organization and Administration",
+            "units": 3
+          },
+          {
+            "name": "Criminalistics",
+            "units": 3
+          },
+          {
+            "name": "Forensic Photography",
+            "units": 3
+          },
+          {
+            "name": "Juvenile Delinquency and Juvenile Justice",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 3",
+            "units": 2
+          },
+          {
+            "name": "Criminology Elective 1",
+            "units": 2
+          }
+        ]
+      },
+      "2-2": {
+        "units": 22,
+        "total": 26750,
+        "subjects": [
+          {
+            "name": "Science, Technology and Society",
+            "units": 3
+          },
+          {
+            "name": "Criminal Procedure",
+            "units": 3
+          },
+          {
+            "name": "Correctional Administration",
+            "units": 3
+          },
+          {
+            "name": "Forensic Science 2",
+            "units": 3
+          },
+          {
+            "name": "Traffic Management and Accident Investigation",
+            "units": 3
+          },
+          {
+            "name": "Crime Prevention and Control",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 4",
+            "units": 2
+          },
+          {
+            "name": "Criminology Elective 2",
+            "units": 2
+          }
+        ]
+      },
+      "3-1": {
+        "units": 22,
+        "total": 26750,
+        "subjects": [
+          {
+            "name": "Criminal Investigation and Intelligence",
+            "units": 3
+          },
+          {
+            "name": "Evidence and Court Testimony",
+            "units": 3
+          },
+          {
+            "name": "Human Rights and Criminal Justice",
+            "units": 3
+          },
+          {
+            "name": "Cybercrime and Digital Forensics",
+            "units": 3
+          },
+          {
+            "name": "Forensic Ballistics",
+            "units": 3
+          },
+          {
+            "name": "Research Methods in Criminology",
+            "units": 3
+          },
+          {
+            "name": "Criminology Elective 3",
+            "units": 2
+          },
+          {
+            "name": "Professional Ethics",
+            "units": 2
+          }
+        ]
+      },
+      "3-2": {
+        "units": 22,
+        "total": 26950,
+        "subjects": [
+          {
+            "name": "Advanced Criminal Investigation",
+            "units": 3
+          },
+          {
+            "name": "Comparative Criminal Justice Systems",
+            "units": 3
+          },
+          {
+            "name": "Legal Medicine",
+            "units": 3
+          },
+          {
+            "name": "Fire Technology and Arson Investigation",
+            "units": 3
+          },
+          {
+            "name": "Crime Mapping and Analysis",
+            "units": 3
+          },
+          {
+            "name": "Criminological Research Project",
+            "units": 3
+          },
+          {
+            "name": "Criminology Elective 4",
+            "units": 2
+          },
+          {
+            "name": "Leadership and Management",
+            "units": 2
+          }
+        ]
+      },
+      "4-1": {
+        "units": 20,
+        "total": 24850,
+        "subjects": [
+          {
+            "name": "Criminology Internship 1",
+            "units": 6
+          },
+          {
+            "name": "Criminal Justice Administration",
+            "units": 3
+          },
+          {
+            "name": "Advanced Forensic Investigation",
+            "units": 3
+          },
+          {
+            "name": "Criminology Research 1",
+            "units": 3
+          },
+          {
+            "name": "Professional Practice and Ethics",
+            "units": 3
+          },
+          {
+            "name": "Criminology Seminar",
+            "units": 2
+          }
+        ]
+      },
+      "4-2": {
+        "units": 18,
+        "total": 22550,
+        "subjects": [
+          {
+            "name": "Criminology Internship 2",
+            "units": 6
+          },
+          {
+            "name": "Criminology Research 2",
+            "units": 3
+          },
+          {
+            "name": "Comprehensive Criminology Review",
+            "units": 3
+          },
+          {
+            "name": "Law Enforcement Management",
+            "units": 3
+          },
+          {
+            "name": "Criminal Justice Integration",
+            "units": 3
+          }
+        ]
+      }
+    }
+  },
+  "AB-COMM": {
+    "name": "Bachelor of Arts in Communication",
+    "rate": 850,
+    "others": [
+      3800,
+      4000,
+      3300,
+      3400,
+      3600,
+      3800,
+      3600,
+      3200
+    ],
+    "terms": {
+      "1-1": {
+        "units": 21,
+        "total": 25200,
+        "subjects": [
+          {
+            "name": "Understanding the Self",
+            "units": 3
+          },
+          {
+            "name": "Mathematics in the Modern World",
+            "units": 3
+          },
+          {
+            "name": "Purposive Communication",
+            "units": 3
+          },
+          {
+            "name": "Introduction to Communication",
+            "units": 3
+          },
+          {
+            "name": "Communication Theory",
+            "units": 3
+          },
+          {
+            "name": "Writing for Media",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 1",
+            "units": 2
+          },
+          {
+            "name": "NSTP 1",
+            "units": 1
+          }
+        ]
+      },
+      "1-2": {
+        "units": 21,
+        "total": 25400,
+        "subjects": [
+          {
+            "name": "Readings in Philippine History",
+            "units": 3
+          },
+          {
+            "name": "The Contemporary World",
+            "units": 3
+          },
+          {
+            "name": "Oral Communication",
+            "units": 3
+          },
+          {
+            "name": "News Writing and Reporting",
+            "units": 3
+          },
+          {
+            "name": "Media and Society",
+            "units": 3
+          },
+          {
+            "name": "Introduction to Broadcasting",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 2",
+            "units": 2
+          },
+          {
+            "name": "NSTP 2",
+            "units": 1
+          }
+        ]
+      },
+      "2-1": {
+        "units": 21,
+        "total": 24700,
+        "subjects": [
+          {
+            "name": "Ethics",
+            "units": 3
+          },
+          {
+            "name": "Development Communication",
+            "units": 3
+          },
+          {
+            "name": "Feature Writing",
+            "units": 3
+          },
+          {
+            "name": "Communication Research 1",
+            "units": 3
+          },
+          {
+            "name": "Photography and Visual Communication",
+            "units": 3
+          },
+          {
+            "name": "Public Relations Principles",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 3",
+            "units": 2
+          },
+          {
+            "name": "Elective 1",
+            "units": 1
+          }
+        ]
+      },
+      "2-2": {
+        "units": 21,
+        "total": 24800,
+        "subjects": [
+          {
+            "name": "Science, Technology and Society",
+            "units": 3
+          },
+          {
+            "name": "Editing and Design",
+            "units": 3
+          },
+          {
+            "name": "Radio and Television Production",
+            "units": 3
+          },
+          {
+            "name": "Advertising Principles",
+            "units": 3
+          },
+          {
+            "name": "Intercultural Communication",
+            "units": 3
+          },
+          {
+            "name": "Communication Research 2",
+            "units": 3
+          },
+          {
+            "name": "Physical Education 4",
+            "units": 2
+          },
+          {
+            "name": "Elective 2",
+            "units": 1
+          }
+        ]
+      },
+      "3-1": {
+        "units": 21,
+        "total": 25000,
+        "subjects": [
+          {
+            "name": "Digital Media Production",
+            "units": 3
+          },
+          {
+            "name": "Multimedia Journalism",
+            "units": 3
+          },
+          {
+            "name": "Film and Video Production",
+            "units": 3
+          },
+          {
+            "name": "Strategic Communication",
+            "units": 3
+          },
+          {
+            "name": "Media Laws and Ethics",
+            "units": 3
+          },
+          {
+            "name": "Communication Research 3",
+            "units": 3
+          },
+          {
+            "name": "Communication Elective 1",
+            "units": 3
+          }
+        ]
+      },
+      "3-2": {
+        "units": 21,
+        "total": 25200,
+        "subjects": [
+          {
+            "name": "Social Media Communication",
+            "units": 3
+          },
+          {
+            "name": "Corporate Communication",
+            "units": 3
+          },
+          {
+            "name": "Documentary Production",
+            "units": 3
+          },
+          {
+            "name": "Crisis Communication",
+            "units": 3
+          },
+          {
+            "name": "Broadcast Journalism",
+            "units": 3
+          },
+          {
+            "name": "Communication Research Project",
+            "units": 3
+          },
+          {
+            "name": "Communication Elective 2",
+            "units": 3
+          }
+        ]
+      },
+      "4-1": {
+        "units": 18,
+        "total": 22450,
+        "subjects": [
+          {
+            "name": "Thesis Writing 1",
+            "units": 3
+          },
+          {
+            "name": "Media Management",
+            "units": 3
+          },
+          {
+            "name": "Advanced Public Relations",
+            "units": 3
+          },
+          {
+            "name": "Communication Campaign Planning",
+            "units": 3
+          },
+          {
+            "name": "Communication Elective 3",
+            "units": 3
+          },
+          {
+            "name": "Professional Development",
+            "units": 3
+          }
+        ]
+      },
+      "4-2": {
+        "units": 18,
+        "total": 22050,
+        "subjects": [
+          {
+            "name": "Thesis Writing 2",
+            "units": 3
+          },
+          {
+            "name": "Communication Internship",
+            "units": 6
+          },
+          {
+            "name": "Media Entrepreneurship",
+            "units": 3
+          },
+          {
+            "name": "Contemporary Media Issues",
+            "units": 3
+          },
+          {
+            "name": "Communication Elective 4",
+            "units": 3
+          }
+        ]
+      }
+    }
+  }
+}

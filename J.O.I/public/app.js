@@ -1,11 +1,17 @@
 /* =========================================================================
    JEWEL OF INTELLECT (J.O.I) ACADEMY — FRONTEND PORTAL APPLICATION
    Implements Landing, Applicants Module, Students Module, Faculty/Staff Module,
-   4-Page Applicant Intake Wizard, and Multi-Role Real-Time Dashboards
+   5-Page Applicant Intake Wizard, and Multi-Role Real-Time Dashboards
    ========================================================================= */
 
 (function () {
   const DRAFT_STORAGE_KEY = 'joi_applicant_intake_draft_v1';
+  const ADMISSION_DOCUMENTS = [
+    { category: 'form-138', label: 'Form 138' },
+    { category: 'good-moral', label: 'Certificate of Good Moral Character' },
+    { category: 'birth-certificate', label: 'Birth Certificate' }
+  ];
+  const ADMISSION_DOC_ACCEPT = '.pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg';
 
   const defaultDraft = {
     step: 1,
@@ -36,7 +42,6 @@
       strand: '',
       gradYear: '',
       gwa: '',
-      yearLevel: 1,
       honors: '',
       previousCollege: ''
     },
@@ -70,7 +75,7 @@
       { id: 'registrar-documents', label: 'Registrar: Docs & Clearance' },
       { id: 'registrar-sections', label: 'Registrar: Courses & Sections' },
       { id: 'registrar-placement', label: 'Registrar: Placement & Master Lists' },
-      { id: 'finance-payments', label: 'Finance: Payments & Promissory' },
+      { id: 'finance-payments', label: 'Finance: Payments & Balances' },
       { id: 'faculty-grades', label: 'Faculty: Classes & Grades' }
     ],
     REGISTRAR: [
@@ -80,7 +85,7 @@
       { id: 'registrar-colleges', label: 'Colleges & Staff' }
     ],
     FINANCE: [
-      { id: 'finance-payments', label: 'Balances, Payments & Promissory Notes' }
+      { id: 'finance-payments', label: 'Balances & Payments' }
     ],
     DEAN: [
       { id: 'dean-faculty', label: 'Faculty' },
@@ -106,6 +111,7 @@
     },
     currentUser: null,
     studentBundle: null,
+    studentPaymentSummaryRefreshInFlight: false,
     applicantStatus: null,
     staffOverview: null,
     registrarPage: null,
@@ -118,8 +124,15 @@
     adminSelectedTable: 'tblEmployees',
     registrarEditSection: null,
     registrarTransferLoad: null,
+    financeReceiptPreviewPaymentId: null,
+    registrarDocumentPreview: null,
     paymentReceiptPreviewUrl: null,
     documentPreviewUrls: {},
+    applicationDocuments: {},
+    applicationDocumentErrors: {},
+    verificationEmailResending: false,
+    lastVerificationEmailNotice: null,
+    submissionConfirmationModal: null,
     intakeDraft: loadDraft()
   };
 
@@ -128,12 +141,14 @@
       const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
+        const restoredStep = Math.max(1, Math.min(5, Number(parsed.step) || 1));
+        const { yearLevel: _removedYearLevel, ...parsedEducation } = parsed.education || {};
         return {
           ...defaultDraft,
           ...parsed,
-          step: Math.max(1, Math.min(4, Number(parsed.step) || 1)),
+          step: restoredStep === 5 ? 4 : restoredStep,
           personal: { ...defaultDraft.personal, ...(parsed.personal || {}) },
-          education: { ...defaultDraft.education, ...(parsed.education || {}) },
+          education: { ...defaultDraft.education, ...parsedEducation },
           family: { ...defaultDraft.family, ...(parsed.family || {}) }
         };
       }
@@ -176,116 +191,215 @@
     return 'PHP ' + num.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
 
+  function formatSubmittedDate(value) {
+    if (!value) return '';
+    const date = new Date(value);
+    return Number.isNaN(date.getTime())
+      ? ''
+      : date.toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' });
+  }
+
+  function registrarDocumentFileCell(document) {
+    if (!document.strStoragePath) {
+      return '<span class="badge badge-warning">No stored file</span>';
+    }
+    return `
+      <div class="document-file-cell">
+        <span>${escapeHtml(document.strFileName || 'Uploaded document')}</span>
+        <button type="button" class="btn btn-outline btn-sm" onclick="window.JOIApp.openRegistrarDocument(${Number(document.lngDocID)})">View Document</button>
+      </div>
+    `;
+  }
+
+  function paymentStatusLabel(status) {
+    if (status === 'Pending Verification') return 'For Approval';
+    if (status === 'Paid / Verified') return 'Paid / Approved';
+    if (status === 'Failed / Rejected') return 'Rejected / Failed';
+    return String(status || '');
+  }
+
+  function paymentStatusBadgeClass(status) {
+    if (status === 'Paid / Verified') return 'badge-success';
+    if (status === 'Pending Verification') return 'badge-warning';
+    return 'badge-danger';
+  }
+
   function registrationFormDocument(data) {
     const student = data.student || {};
     const semester = String(student.strSemester || '');
-    const schoolYear = semester.match(/\bAY\s+(.+)$/i)?.[1] || semester || '—';
-    const term = semester.replace(/\s+AY\s+.+$/i, '').trim() || '—';
-    const studentName = [
-      student.strFirstName,
-      student.strMiddleName,
-      student.strLastName
-    ].filter(Boolean).join(' ');
+    const schoolYear = semester.match(/\bAY\s+(.+)$/i)?.[1] || '';
+    const term = semester.match(/^(1st|2nd) Semester/i)?.[0] || '';
+    const studentName = [student.strLastName, student.strFirstName, student.strMiddleName]
+      .filter(Boolean)
+      .join(', ');
     const subjects = Array.isArray(data.subjects) ? data.subjects : [];
-    const sectionNames = [...new Set(subjects.map((subject) => subject.strSectionName).filter(Boolean))];
+    const fees = data.fees || {};
     const totals = subjects.reduce((acc, subject) => ({
       lecture: acc.lecture + Number(subject.intLectureUnits || 0),
       lab: acc.lab + Number(subject.intLabUnits || 0),
       credited: acc.credited + Number(subject.intUnits || 0),
       tuition: acc.tuition + Number(subject.intTuitionUnits || 0)
     }), { lecture: 0, lab: 0, credited: 0, tuition: 0 });
-    const safe = (value) => escapeHtml(value || '—');
-    const title = data.formType === 'official-registration'
-      ? 'Official Registration Form'
-      : 'Pre-Registration Form';
+    const safe = (value) => escapeHtml(value ?? '');
+    const money = (value) => `₱${Number(value || 0).toLocaleString('en-PH', { maximumFractionDigits: 0 })}`;
+    const isOfficial = data.formType === 'official-registration';
+    const title = isOfficial ? 'Registration Form' : 'Pre-Registration Form';
+    const formColumns = isOfficial
+      ? '<col style="width:3%"><col style="width:12%"><col style="width:25%"><col style="width:11%"><col style="width:6%"><col style="width:6%"><col style="width:8%"><col style="width:8%"><col style="width:10%"><col style="width:11%">'
+      : '<col style="width:3%"><col style="width:14%"><col style="width:28%"><col style="width:20%"><col style="width:13%"><col style="width:9%"><col style="width:13%>';
+    const headers = isOfficial
+      ? '<th>#</th><th>SUBJECT CODE</th><th>DESCRIPTION</th><th>SECTION</th><th>LEC</th><th>LAB</th><th>CREDITED UNITS</th><th>TUITION UNITS</th><th>PROFESSOR</th><th>SCHEDULE</th>'
+      : '<th>#</th><th>SUBJECT CODE</th><th>DESCRIPTION</th><th>SCHEDULE</th><th>SECTION</th><th>TOTAL UNITS</th><th>REGISTERED BY</th>';
+    const rows = subjects.length ? subjects.map((subject, index) => `
+      <tr>
+        <td>${index + 1}</td>
+        <td>${safe(subject.strSubjectCode)}</td>
+        <td>${safe(subject.strSubjectTitle)}</td>
+        ${isOfficial ? `
+          <td>${safe(subject.strSectionName)}</td>
+          <td>${safe(subject.intLectureUnits)}</td>
+          <td>${safe(subject.intLabUnits)}</td>
+          <td>${safe(subject.intUnits)}</td>
+          <td>${safe(subject.intTuitionUnits)}</td>
+          <td>${safe(subject.strProfessorName)}</td>
+          <td>${safe(subject.strSchedule)}</td>
+        ` : `
+          <td>${safe(subject.strSchedule)}</td>
+          <td>${safe(subject.strSectionName)}</td>
+          <td>${safe(subject.intTuitionUnits)}</td>
+          <td>${safe(subject.strRegisteredBy)}</td>
+        `}
+      </tr>
+    `).join('') : `<tr><td class="empty-row" colspan="${isOfficial ? 10 : 7}">No Registrar-assigned subjects are recorded.</td></tr>`;
+    const hasCompleteLectureUnits = subjects.length > 0 && subjects.every((subject) => (
+      subject.intLectureUnits !== ''
+      && subject.intLectureUnits !== null
+      && subject.intLectureUnits !== undefined
+    ));
+    const hasCompleteLabUnits = subjects.length > 0 && subjects.every((subject) => (
+      subject.intLabUnits !== ''
+      && subject.intLabUnits !== null
+      && subject.intLabUnits !== undefined
+    ));
+    const totalsRow = isOfficial
+      ? `<td colspan="4">TOTAL</td><td>${hasCompleteLectureUnits ? totals.lecture : ''}</td><td>${hasCompleteLabUnits ? totals.lab : ''}</td><td>${totals.credited}</td><td>${totals.tuition}</td><td colspan="2"></td>`
+      : `<td colspan="5">TOTAL</td><td>${totals.tuition}</td><td></td>`;
+    const feeRows = (fees.miscellaneous || []).map((fee) => `
+      <div class="fee-row"><span>${safe(fee.label)}</span><strong>${money(fee.amount)}</strong></div>
+    `).join('');
+    const registrationMessage = `Your Pre-Registration is valid for ${Number(data.registrationPeriodDays || 7)} days only!`;
 
     return `<!doctype html>
       <html lang="en">
       <head>
         <meta charset="UTF-8" />
-        <title>${title}</title>
+        <title>${safe(title)}</title>
         <style>
-          @page { size: landscape; margin: 7mm; }
+          @page { size: A4 portrait; margin: 7mm; }
           * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-          body { margin: 0; color: #172033; font: 9pt Arial, sans-serif; }
-          .announcement { text-align: center; margin-bottom: 8px; font-size: 8pt; }
-          .announcement strong { display: block; text-decoration: underline; font-size: 9pt; }
-          .title { display: flex; justify-content: space-between; align-items: end; border-bottom: 1px solid #6b7280; padding-bottom: 5px; margin-bottom: 7px; }
-          h1 { margin: 0; color: #082046; font-size: 15pt; text-transform: uppercase; }
-          .school-name { font-weight: 700; font-size: 9pt; }
-          .student-info { display: grid; grid-template-columns: 1.7fr 1fr; gap: 2px 18px; margin-bottom: 8px; font-size: 8pt; }
-          .field { display: grid; grid-template-columns: 82px 1fr; border-bottom: 1px solid #d1d5db; padding: 2px 3px; }
-          .field strong { font-weight: 700; }
+          body { position: relative; margin: 0; color: #101d31; font: 7.1pt Arial, sans-serif; }
+          body:before { content: ""; position: fixed; z-index: -1; top: 62mm; left: 36mm; width: 130mm; height: 130mm; opacity: .055; background: url("${window.location.origin}/assets/crest.png") center / contain no-repeat; pointer-events: none; }
+          .brand { display: grid; grid-template-columns: 18mm 1fr 18mm; align-items: center; min-height: 23mm; border-bottom: 1px solid #d7dce5; }
+          .brand img { max-width: 16mm; max-height: 19mm; object-fit: contain; }
+          .brand img:last-child { justify-self: end; }
+          .brand-center { text-align: center; }
+          .school-name { margin: 0; color: #092044; font: bold 17pt Georgia, serif; }
+          .school-address { margin: 2px 0 4px; font-size: 5.2pt; color: #475569; }
+          h1 { margin: 0; color: #092044; font: bold 14pt Georgia, serif; text-transform: uppercase; }
+          .form-subtitle { margin-top: 2px; color: #092044; font: 7pt Georgia, serif; text-transform: uppercase; }
+          .notice { margin: 5px 0 4px; text-align: center; font: 7.4pt Georgia, serif; color: #092044; }
+          .student-info { display: grid; grid-template-columns: 1fr 1fr; gap: 1px 18px; margin: 7px 0; font: 7pt Georgia, serif; }
+          .field { display: grid; grid-template-columns: 27mm 1fr; min-height: 4.2mm; padding: 1px 2px; }
+          .field strong { color: #092044; }
+          .arch-note { margin: 2px 0 5px; color: #5d4918; font-size: 6.4pt; font-style: italic; }
           table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-          .subjects { font-size: 7pt; }
-          th { color: #fff; background: #ad1f2d; font-weight: 700; text-align: center; padding: 4px 3px; border: 1px solid #ad1f2d; }
-          td { padding: 3px; border: 1px solid #d94d58; vertical-align: middle; overflow-wrap: anywhere; }
-          .subjects td:nth-child(1), .subjects td:nth-child(6), .subjects td:nth-child(7), .subjects td:nth-child(8), .subjects td:nth-child(9) { text-align: center; }
-          .subjects td:nth-child(11) { white-space: pre-line; }
-          .total-row { font-weight: 700; background: #f3f4f6; }
-          .empty-row { text-align: center; padding: 12px; color: #475569; }
-          .finance-title { margin: 7px 0 3px; color: #082046; font-size: 9pt; text-transform: uppercase; }
-          .financial-template { display: block; width: 100%; height: auto; }
+          .subjects { font-size: 6.1pt; }
+          th { color: #fff; background: #092044; font: bold 6.2pt Georgia, serif; text-align: center; padding: 3px 2px; border: 1px solid #101d31; }
+          td { height: 5mm; padding: 2px; border: 1px solid #263449; vertical-align: middle; overflow-wrap: anywhere; }
+          .subjects td:first-child, .subjects td:nth-child(5), .subjects td:nth-child(6), .subjects td:nth-child(7), .subjects td:nth-child(8) { text-align: center; }
+          .subjects td:last-child { white-space: pre-line; }
+          .total-row { height: 4.5mm; font-weight: 700; background: #f2f4f7; }
+          .empty-row { text-align: center; height: 10mm; color: #475569; }
+          .fees { display: grid; grid-template-columns: 1fr 1fr; gap: 9mm; margin-top: 5px; font: 6.4pt Georgia, serif; }
+          .fees h2 { margin: 0 0 4px; text-align: center; color: #092044; font-size: 7pt; text-transform: uppercase; }
+          .fee-row { display: flex; justify-content: space-between; gap: 3px; min-height: 3.1mm; }
+          .fee-row span { flex: 1; }
+          .fee-row strong { white-space: nowrap; }
+          .fee-group { font-weight: 700; border-top: 1px solid #9aa8bb; margin-top: 2px; padding-top: 2px; }
+          .fee-total { border-top: 1px solid #092044; margin-top: 3px; padding-top: 3px; font-weight: 700; color: #092044; }
+          .payment-total { margin-top: 3mm; }
+          .footer { margin-top: 5px; padding: 2.5mm 4mm; color: #fff; background: #092044; display: flex; justify-content: space-between; align-items: center; font: bold 9pt Arial, sans-serif; letter-spacing: 1px; }
+          .footer img { width: 7mm; height: 7mm; object-fit: contain; }
+          .student-preview { margin: 4px 0; padding: 5px; color: #664b08; background: #fff7db; border: 1px solid #e8cc77; text-align: center; }
           @media screen {
-            body { max-width: 1200px; margin: 20px auto; padding: 16px; }
+            body { width: 210mm; min-height: 297mm; margin: 20px auto; padding: 7mm; box-shadow: 0 2px 14px #0002; }
+          }
+          @media print {
+            .student-preview { display: none; }
+            body.student-readonly { display: none !important; }
           }
         </style>
       </head>
-      <body>
-        <div class="announcement">
-          <strong>Announcement:</strong>
-          Accounts/Balance reflected in the system are subject for correction or adjustment at the STUDENTS ACCOUNT SECTION.
-        </div>
-        <div class="title">
-          <div class="school-name">JEWEL OF INTELLECT ACADEMY</div>
-          <h1>${title}</h1>
-        </div>
+      <body class="${data.canPrint === false ? 'student-readonly' : ''}">
+        <header class="brand">
+          <img src="${window.location.origin}/assets/crest.png" alt="Jewel of Intellect Academy crest" />
+          <div class="brand-center">
+            <p class="school-name">JEWEL OF INTELLECT ACADEMY</p>
+            <p class="school-address">121 H.V. Dela Costa Street, Salcedo Village, Barangay Bel-Air, Makati City</p>
+            <h1>${safe(title)}</h1>
+            ${isOfficial ? '<div class="form-subtitle">OFFICIAL REGISTRATION FORM</div>' : ''}
+          </div>
+          <img src="${window.location.origin}/assets/star.png" alt="" />
+        </header>
+        ${!data.canPrint ? '<div class="student-preview">Student preview — printing is available to authorized Registrar, Dean, and Faculty accounts.</div>' : ''}
+        ${!isOfficial ? `<div class="notice">${safe(registrationMessage)}</div>` : ''}
         <div class="student-info">
-          <div class="field"><strong>Student Name</strong><span>${safe(studentName)}</span></div>
-          <div class="field"><strong>Student No.</strong><span>${safe(student.strStudentNo)}</span></div>
-          <div class="field"><strong>Program</strong><span>${safe(data.course?.strCourseDescription || data.course?.strCourseCode)}</span></div>
-          <div class="field"><strong>Year Level</strong><span>${safe(student.intYearLevel ? `Year ${student.intYearLevel}` : '')}</span></div>
-          <div class="field"><strong>Status</strong><span>${safe(student.strEnrollmentStatus)}</span></div>
-          <div class="field"><strong>Section</strong><span>${safe(sectionNames.join(', '))}</span></div>
-          <div class="field"><strong>School Year</strong><span>${safe(schoolYear)}</span></div>
-          <div class="field"><strong>Term</strong><span>${safe(term)}</span></div>
+          ${isOfficial ? `
+            <div class="field"><strong>Student Name</strong><span>${safe(studentName)}</span></div>
+            <div class="field"><strong>Student No.</strong><span>${safe(student.strStudentNo)}</span></div>
+            <div class="field"><strong>Program</strong><span>${safe(data.course?.strCourseDescription)}</span></div>
+            <div class="field"><strong>Year Level</strong><span>${safe(student.intYearLevel ? `Year ${student.intYearLevel}` : '')}</span></div>
+            <div class="field"><strong>Status</strong><span>${safe(student.strRegistrationStatus)}</span></div>
+            <div class="field"><strong>Section</strong><span>${safe(student.strSection)}</span></div>
+            <div class="field"><strong>School Year</strong><span>${safe(schoolYear)}</span></div>
+            <div class="field"><strong>Term</strong><span>${safe(term)}</span></div>
+          ` : `
+            <div class="field"><strong>Student No.</strong><span>${safe(student.strStudentNo)}</span></div>
+            <div class="field"><strong>Status</strong><span>${safe(student.strRegistrationStatus)}</span></div>
+            <div class="field"><strong>Name (Last, First, Middle)</strong><span>${safe(studentName)}</span></div>
+            <div class="field"><strong>Age / Gender</strong><span>${safe(student.intAge)} / ${safe(student.strGender)}</span></div>
+            <div class="field"><strong>Course &amp; Year</strong><span>${safe(data.course?.strCourseCode)} / ${safe(student.intYearLevel ? `Year ${student.intYearLevel}` : '')}</span></div>
+            <div class="field"><strong>Semester / School Year</strong><span>${safe(term)} ${safe(schoolYear)}</span></div>
+          `}
         </div>
+        ${data.course?.strCourseCode === 'BSARCH' ? '<p class="arch-note">Architecture note: this uses the supplied four-year sample arrangement; actual Architecture programs may have a longer duration.</p>' : ''}
         <table class="subjects">
-          <colgroup>
-            <col style="width:2%"><col style="width:8%"><col style="width:18%"><col style="width:7%">
-            <col style="width:8%"><col style="width:4%"><col style="width:4%"><col style="width:7%">
-            <col style="width:7%"><col style="width:13%"><col style="width:22%">
-          </colgroup>
+          <colgroup>${formColumns}</colgroup>
           <thead>
-            <tr>
-              <th>#</th><th>Subject Code</th><th>Description</th><th>Prerequisite</th><th>Section</th>
-              <th>Lec</th><th>Lab</th><th>Credited Units</th><th>Tuition Units</th><th>Professor</th><th>Schedule</th>
-            </tr>
+            <tr>${headers}</tr>
           </thead>
           <tbody>
-            ${subjects.length ? subjects.map((subject, index) => `
-              <tr>
-                <td>${index + 1}</td>
-                <td>${safe(subject.strSubjectCode)}</td>
-                <td>${safe(subject.strSubjectTitle)}</td>
-                <td>${safe(subject.strPrerequisiteCode)}</td>
-                <td>${safe(subject.strSectionName)}</td>
-                <td>${Number(subject.intLectureUnits || 0)}</td>
-                <td>${Number(subject.intLabUnits || 0)}</td>
-                <td>${Number(subject.intUnits || 0)}</td>
-                <td>${Number(subject.intTuitionUnits || 0)}</td>
-                <td>${safe(subject.strProfessorName)}</td>
-                <td>${safe(subject.strSchedule)}</td>
-              </tr>
-            `).join('') : '<tr><td class="empty-row" colspan="11">No subject loads are recorded for this term.</td></tr>'}
-            <tr class="total-row">
-              <td colspan="5">TOTAL</td><td>${totals.lecture}</td><td>${totals.lab}</td>
-              <td>${totals.credited}</td><td>${totals.tuition}</td><td colspan="2"></td>
-            </tr>
+            ${rows}
+            <tr class="total-row">${totalsRow}</tr>
           </tbody>
         </table>
-        <h2 class="finance-title">Tuition Breakdown &amp; Payment Trail</h2>
-        <img class="financial-template" src="${safe(data.financialTemplateDataUrl)}" alt="Static tuition breakdown, installment schedule, discounts, and payment trail" />
+        <section class="fees">
+          <div>
+            <h2>FEE DETAILS</h2>
+            <div class="fee-row"><span>Tuition (${Number(fees.tuitionUnits || 0)} units × ${money(fees.ratePerUnit || 0)}/unit)</span><strong>${money(fees.tuitionAmount)}</strong></div>
+            <div class="fee-row"><span>Miscellaneous Fees</span><strong>${money(fees.miscellaneousTotal)}</strong></div>
+            ${feeRows}
+            <div class="fee-row"><span>Other Fees (Other Developmental, Computer Hands-On, Laboratory, CWTS)</span><strong>${money(fees.otherFees)}</strong></div>
+            <div class="fee-row fee-total"><span>TOTAL TUITION &amp; FEES</span><strong>${money(fees.semesterTotal)}</strong></div>
+          </div>
+          <div>
+            <h2>PAYMENT DETAILS</h2>
+            <div class="fee-row payment-total"><span>Semester Total</span><strong>${money(fees.semesterTotal)}</strong></div>
+            <div class="fee-row"><span>Amount Paid</span><strong>${money(fees.amountPaid)}</strong></div>
+            <div class="fee-row fee-total"><span>Balance</span><strong>${money(fees.balance)}</strong></div>
+          </div>
+        </section>
+        <footer class="footer"><span>HONOR</span><img src="${window.location.origin}/assets/star.png" alt="" /><span>SERVICE</span><img src="${window.location.origin}/assets/star.png" alt="" /><span>PATRIOTISM</span></footer>
       </body>
       </html>`;
   }
@@ -304,22 +418,17 @@
       printWindow.document.open();
       printWindow.document.write(registrationFormDocument(data));
       printWindow.document.close();
-      const image = printWindow.document.querySelector('.financial-template');
-      const startPrint = () => printWindow.setTimeout(() => {
+      if (data.canPrint === false) return;
+      const images = [...printWindow.document.images];
+      Promise.all(images.map((image) => image.complete
+        ? Promise.resolve()
+        : new Promise((resolve) => {
+            image.addEventListener('load', resolve, { once: true });
+            image.addEventListener('error', resolve, { once: true });
+          }))).then(() => printWindow.setTimeout(() => {
         printWindow.focus();
         printWindow.print();
-      }, 150);
-      const failToPrint = () => {
-        printWindow.close();
-        showToast('The static financial assessment template could not be loaded.', 'error');
-      };
-      if (image.complete) {
-        if (image.naturalWidth > 0) startPrint();
-        else failToPrint();
-      } else {
-        image.addEventListener('load', startPrint, { once: true });
-        image.addEventListener('error', failToPrint, { once: true });
-      }
+      }, 150));
     } catch (err) {
       printWindow.close();
       showToast(err.message, 'error');
@@ -413,6 +522,111 @@
       throw new Error(data.error || 'Request failed');
     }
     return data;
+  }
+
+  function isImageDocument(doc) {
+    const mime = String(doc?.strMimeType || '').toLowerCase();
+    const name = String(doc?.strFileName || '');
+    return mime.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(name);
+  }
+
+  async function readFileHeaderBytes(file, length = 8) {
+    const slice = file.slice(0, length);
+    if (typeof slice.arrayBuffer === 'function') {
+      return new Uint8Array(await slice.arrayBuffer());
+    }
+    const text = await slice.text();
+    const bytes = new Uint8Array(text.length);
+    for (let i = 0; i < text.length; i += 1) {
+      bytes[i] = text.charCodeAt(i) & 0xff;
+    }
+    return bytes;
+  }
+
+  function hasPdfSignature(bytes) {
+    const limit = Math.min(bytes.length, 1024);
+    for (let i = 0; i <= limit - 5; i += 1) {
+      if (
+        bytes[i] === 0x25 && bytes[i + 1] === 0x50 && bytes[i + 2] === 0x44
+        && bytes[i + 3] === 0x46 && bytes[i + 4] === 0x2d
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  async function validateAdmissionDocument(category, file) {
+    if (!ADMISSION_DOCUMENTS.some((document) => document.category === category)) {
+      throw new Error('Choose a supported admission document category.');
+    }
+    if (!file) throw new Error('Choose a PDF, PNG, or JPG file to upload.');
+    if (!file.size || file.size > 10 * 1024 * 1024) {
+      throw new Error('Admission documents must be between 1 byte and 10 MB.');
+    }
+    const lowerName = String(file.name || '').toLowerCase();
+    const hasAllowedExt = lowerName.endsWith('.pdf')
+      || lowerName.endsWith('.png')
+      || lowerName.endsWith('.jpg')
+      || lowerName.endsWith('.jpeg');
+    if (!hasAllowedExt) {
+      throw new Error('Accepted formats are PDF, PNG, or JPG/JPEG (.pdf, .png, .jpg, .jpeg).');
+    }
+
+    const bytes = await readFileHeaderBytes(file, 1024);
+    const isPdfSig = hasPdfSignature(bytes);
+    const isPngSig = bytes.length >= 8
+      && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
+      && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a;
+    const isJpegSig = bytes.length >= 3
+      && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+
+    let detectedMime = null;
+    if (isPdfSig) {
+      detectedMime = 'application/pdf';
+    } else if (isPngSig) {
+      detectedMime = 'image/png';
+    } else if (isJpegSig) {
+      detectedMime = 'image/jpeg';
+    } else {
+      throw new Error('The selected file is not a valid PDF, PNG, or JPG/JPEG file.');
+    }
+
+    return { mimeType: detectedMime };
+  }
+
+  async function validateAllRequiredAdmissionDocuments() {
+    const errors = {};
+    for (const { category, label } of ADMISSION_DOCUMENTS) {
+      const file = state.applicationDocuments[category];
+      if (!file) {
+        errors[category] = `${label} is required. Please attach a valid PDF, PNG, or JPG file.`;
+        continue;
+      }
+      try {
+        await validateAdmissionDocument(category, file);
+      } catch (err) {
+        delete state.applicationDocuments[category];
+        errors[category] = err.message || `${label} must be a valid PDF, PNG, or JPG file.`;
+      }
+    }
+    state.applicationDocumentErrors = errors;
+    return {
+      valid: Object.keys(errors).length === 0,
+      errors
+    };
+  }
+
+  async function submitAdmissionDocument(category, file) {
+    const { mimeType } = await validateAdmissionDocument(category, file);
+    return apiFetch(`/api/student/documents/${encodeURIComponent(category)}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': mimeType,
+        'X-File-Name': encodeURIComponent(file.name)
+      },
+      body: file
+    });
   }
 
   async function loadPublicBootstrap() {
@@ -519,6 +733,55 @@
     render();
   }
 
+  async function refreshStudentPaymentSummary() {
+    if (
+      state.view !== 'student-portal'
+      || !state.currentUser?.studentId
+      || !state.studentBundle
+      || state.studentPaymentSummaryRefreshInFlight
+      || document.visibilityState !== 'visible'
+    ) return;
+
+    state.studentPaymentSummaryRefreshInFlight = true;
+    try {
+      const summary = await apiFetch('/api/student/payment-summary');
+      if (state.view !== 'student-portal' || !state.studentBundle) return;
+      state.studentBundle.assessment.balance = Number(summary.balance || 0);
+      state.studentBundle.assessment.verifiedPayments = Number(summary.verifiedPayments || 0);
+
+      const paymentById = new Map(
+        (summary.payments || []).map((payment) => [String(payment.lngPaymentID), payment])
+      );
+      state.studentBundle.payments = state.studentBundle.payments.map((payment) => ({
+        ...payment,
+        ...(paymentById.get(String(payment.lngPaymentID)) || {})
+      }));
+
+      const balance = state.studentBundle.assessment.balance;
+      document.querySelectorAll('[data-student-outstanding]').forEach((element) => {
+        element.textContent = formatPHP(balance);
+        element.style.color = balance > 0 ? '#b45309' : '#157347';
+      });
+      document.querySelectorAll('[data-student-verified-payments]').forEach((element) => {
+        element.textContent = `- ${formatPHP(state.studentBundle.assessment.verifiedPayments)}`;
+      });
+      document.querySelectorAll('[data-student-payment-balance]').forEach((element) => {
+        element.textContent = balance === 0 ? 'Fully Settled' : `Outstanding: ${formatPHP(balance)}`;
+        element.className = `badge ${balance === 0 ? 'badge-success' : 'badge-warning'}`;
+      });
+      for (const element of document.querySelectorAll('[data-payment-status-id]')) {
+        const payment = paymentById.get(element.dataset.paymentStatusId);
+        if (!payment) continue;
+        element.textContent = paymentStatusLabel(payment.strStatus);
+        element.className = `badge ${paymentStatusBadgeClass(payment.strStatus)}`;
+      }
+    } catch (error) {
+      console.error('Could not refresh the Student Portal payment summary:', error);
+    } finally {
+      state.studentPaymentSummaryRefreshInFlight = false;
+    }
+  }
+
   async function refreshStaffPortal() {
     state.staffOverview = await apiFetch('/api/staff/overview');
     const activeLifecycleTab = REGISTRAR_LIFECYCLE_TABS.find((tab) => tab.id === state.staffTab);
@@ -555,11 +818,11 @@
           </div>
 
           <div class="landing-actions-row">
-            <button class="landing-pill-btn" onclick="window.JOIApp.navigate('faculty-auth')">
-              Faculty / School Access
+            <button type="button" class="landing-pill-btn" onclick="window.JOIApp.navigate('faculty-auth')">
+              Faculty
             </button>
-            <button class="landing-pill-btn" onclick="window.JOIApp.navigate('students-auth')">
-              Student Access
+            <button type="button" class="landing-pill-btn" onclick="window.JOIApp.navigate('students-auth')">
+              Student
             </button>
           </div>
 
@@ -813,7 +1076,7 @@
   }
 
   // =========================================================================
-  // VIEW 5: 4-PAGE DIGITAL APPLICANT INTAKE WIZARD + MANDATORY REVIEW (FR-001, FR-002, NFR-006, NFR-007)
+  // VIEW 5: 5-PAGE DIGITAL APPLICANT INTAKE WIZARD + MANDATORY DOCUMENTS & REVIEW (FR-001, FR-002, NFR-006, NFR-007)
   // =========================================================================
   function renderApplicantIntakeWizard() {
     const d = state.intakeDraft;
@@ -822,7 +1085,8 @@
       { num: 1, label: '1. Personal Details' },
       { num: 2, label: '2. Educational Background' },
       { num: 3, label: '3. Family Information' },
-      { num: 4, label: '4. Review & Confirm' }
+      { num: 4, label: '4. Admission Documents' },
+      { num: 5, label: '5. Review & Confirm' }
     ];
 
     let stepBody = '';
@@ -830,7 +1094,7 @@
       stepBody = `
         <div class="alert-banner alert-info">
           <div>
-            <strong>Step 1 of 4 — Personal Profile &amp; Degree Selection:</strong>
+            <strong>Step 1 of 5 — Personal Details &amp; Degree Selection:</strong>
             Enter your legal name and contact information as they appear on your PSA Birth Certificate.
           </div>
           <span class="badge badge-info"></span>
@@ -960,7 +1224,7 @@
       stepBody = `
         <div class="alert-banner alert-info">
           <div>
-            <strong>Step 2 of 4 — Educational Background:</strong>
+            <strong>Step 2 of 5 — Educational Background:</strong>
             Provide your Senior High School (or previous college for transferees) academic credentials for Registrar evaluation.
           </div>
         </div>
@@ -997,19 +1261,13 @@
             <label>Academic Honors / Distinction</label>
             <input type="text" value="${escapeHtml(d.education.honors)}" oninput="window.JOIApp.updateDraft('education','honors',this.value)" />
           </div>
-          <div class="form-field">
-            <label>Entry Year Level</label>
-            <select onchange="window.JOIApp.updateDraft('education','yearLevel',Number(this.value))">
-              ${[1, 2, 3, 4, 5, 6].map((year) => `<option value="${year}" ${Number(d.education.yearLevel) === year ? 'selected' : ''}>Year ${year}</option>`).join('')}
-            </select>
-          </div>
         </div>
       `;
     } else if (step === 3) {
       stepBody = `
         <div class="alert-banner alert-info">
           <div>
-            <strong>Step 3 of 4 — Family &amp; Emergency Guardian Information:</strong>
+            <strong>Step 3 of 5 — Family Information &amp; Emergency Guardian:</strong>
             Provide family details, household income, and a primary emergency contact.
           </div>
         </div>
@@ -1054,14 +1312,78 @@
         </div>
       `;
     } else if (step === 4) {
-      const selectedCourse = state.publicCourses.find((c) => Number(c.lngCourseID) === Number(d.courseId)) || { strCourseCode: 'BSCOE', strCourseDescription: 'BS Computer Engineering' };
+      const docErrors = state.applicationDocumentErrors || {};
+      const hasDocErrors = Object.keys(docErrors).length > 0;
       stepBody = `
-        <div class="alert-banner alert-inc">
+        <div class="alert-banner alert-info">
           <div>
-            <strong>Review &amp; Confirm:</strong>
-            Verify your information before submission. Admission documents are not required at this stage and can be uploaded after approval in the Student Portal.
+            <strong>Step 4 of 5 — Admission Documents:</strong>
+            All three admission documents are required before proceeding to Review &amp; Confirm. Accepted formats: PDF, PNG, or JPG (max 10 MB each).
           </div>
         </div>
+
+        <div id="application-docs-error-summary" class="alert-banner alert-danger" role="alert" ${hasDocErrors ? '' : 'hidden'}>
+          <div>
+            <strong>Required Documents Incomplete:</strong>
+            Please attach valid PDF, PNG, or JPG files for all three required admission documents below before proceeding to Step 5 (Review &amp; Confirm).
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <div class="panel-header"><h3>Admission Documents (Required)</h3></div>
+          <div class="panel-body">
+            <p style="margin-top:0;margin-bottom:14px;font-size:13px;color:#475569;">Accepted formats: PDF, PNG, or JPG (max 10 MB each).</p>
+            <div class="form-grid">
+              ${ADMISSION_DOCUMENTS.map(({ category, label }) => {
+                const attachedFile = state.applicationDocuments[category];
+                const errorMessage = docErrors[category] || '';
+                return `
+                  <div class="form-field ${errorMessage ? 'has-error' : ''}">
+                    <label for="application-doc-file-${category}">
+                      ${escapeHtml(label)} <span class="required-asterisk" aria-hidden="true">*</span>
+                    </label>
+                    <input id="application-doc-file-${category}" type="file" accept="${ADMISSION_DOC_ACCEPT}" required
+                      aria-required="true"
+                      aria-invalid="${errorMessage ? 'true' : 'false'}"
+                      aria-describedby="application-doc-name-${category} application-doc-error-${category}"
+                      data-filename-target="application-doc-name-${category}"
+                      data-error-target="application-doc-error-${category}"
+                      onchange="window.JOIApp.selectApplicationDocument('${category}', this)" />
+                    <small id="application-doc-name-${category}" class="doc-file-status ${attachedFile ? 'is-attached' : ''}">
+                      ${attachedFile ? `Attached: ${escapeHtml(attachedFile.name)}` : 'No file selected'}
+                    </small>
+                    <div id="application-doc-error-${category}" class="field-error-msg" role="alert" ${errorMessage ? '' : 'hidden'}>
+                      ${escapeHtml(errorMessage)}
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    } else if (step === 5) {
+      const courseList = (state.publicCourses && state.publicCourses.length > 0) ? state.publicCourses : (window.JOI_FALLBACK_COURSES || []);
+      const selectedCourse = courseList.find((c) => Number(c.lngCourseID) === Number(d.courseId)) || { strCourseCode: 'BSCOE', strCourseDescription: 'BS Computer Engineering' };
+      const docErrors = state.applicationDocumentErrors || {};
+      const missingDocs = ADMISSION_DOCUMENTS.filter(({ category }) => !state.applicationDocuments[category] || docErrors[category]);
+      stepBody = `
+        <div class="alert-banner alert-info">
+          <div>
+            <strong>Step 5 of 5 — Review &amp; Confirm:</strong>
+            Verify your personal, academic, family information, and uploaded admission documents before final submission.
+          </div>
+        </div>
+
+        ${missingDocs.length > 0 ? `
+          <div class="alert-banner alert-danger" role="alert">
+            <div>
+              <strong>Missing Required Admission Documents:</strong>
+              ${escapeHtml(missingDocs.map((doc) => doc.label).join(', '))}. Please return to Step 4 to upload valid PDF, PNG, or JPG files before submitting.
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" onclick="window.JOIApp.setWizardStep(4)">Go to Step 4</button>
+          </div>
+        ` : ''}
 
         <div class="form-grid" style="background:#f8fafc;padding:16px;border-radius:10px;border:1px solid #cbd5e1;">
           <div>
@@ -1088,11 +1410,25 @@
             <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;">Primary Emergency Contact</div>
             <div style="font-size:13px;margin-top:2px;">${escapeHtml(d.family.emergencyContactName)} (${escapeHtml(d.family.emergencyContactRelation)}) — ${escapeHtml(d.family.emergencyContactPhone)}</div>
           </div>
+          <div class="review-docs-summary">
+            <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;">Uploaded Admission Documents (Required)</div>
+            <div class="review-docs-list">
+              ${ADMISSION_DOCUMENTS.map(({ category, label }) => {
+                const file = state.applicationDocuments[category];
+                return `
+                  <div class="review-doc-item ${file ? '' : 'is-missing'}">
+                    <div class="review-doc-label">${escapeHtml(label)}</div>
+                    <div class="review-doc-filename">${file ? escapeHtml(file.name) : 'Missing required file'}</div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
         </div>
 
         <label style="display:flex;align-items:center;gap:10px;margin-top:16px;font-size:13.5px;font-weight:600;cursor:pointer;">
           <input type="checkbox" ${d.confirmedReview ? 'checked' : ''} onchange="window.JOIApp.updateDraftRoot('confirmedReview', this.checked)" style="width:18px;height:18px;" />
-          I certify that all personal, academic, and family information provided is true and accurate.
+          I certify that all personal, academic, family information, and uploaded admission documents provided are true and accurate.
         </label>
       `;
     }
@@ -1107,7 +1443,7 @@
                 <p>121 H.V. Dela Costa Street, Salcedo Village, Barangay Bel-Air, Makati City &bull; AY 2026–2027</p>
               </div>
               <div>
-                <button class="btn btn-outline btn-sm" onclick="window.JOIApp.navigate('applicants-auth')">Back to Login</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="window.JOIApp.navigate('applicants-auth')">Back to Login</button>
               </div>
             </div>
 
@@ -1125,12 +1461,12 @@
 
             <div class="wizard-footer">
               <div>
-                ${step > 1 ? `<button class="btn btn-outline" onclick="window.JOIApp.setWizardStep(${step - 1})">&larr; Previous Page</button>` : `<span></span>`}
+                ${step > 1 ? `<button type="button" class="btn btn-outline" onclick="window.JOIApp.setWizardStep(${step - 1})">&larr; Previous Page</button>` : `<span></span>`}
               </div>
               <div style="display:flex;gap:10px;">
-                ${step < 4
-                  ? `<button class="btn btn-primary" onclick="window.JOIApp.setWizardStep(${step + 1})">Save &amp; Continue to Page ${step + 1} &rarr;</button>`
-                  : `<button class="btn btn-gold" onclick="window.JOIApp.submitApplicantIntake()">Confirm &amp; Submit Application</button>`
+                ${step < 5
+                  ? `<button type="button" class="btn btn-primary" onclick="window.JOIApp.setWizardStep(${step + 1})">Next Page &rarr;</button>`
+                  : `<button type="button" class="btn btn-gold" onclick="window.JOIApp.submitApplicantIntake()">Confirm &amp; Submit Application</button>`
                 }
               </div>
             </div>
@@ -1142,7 +1478,14 @@
 
   function renderApplicantStatus() {
     const data = state.applicantStatus;
-    if (!data) return `<div style="padding:40px;color:#fff;text-align:center;">Loading application status...</div>`;
+    if (!data) {
+      return `<div style="padding:40px;color:#fff;text-align:center;">
+        <h2>Application Submitted</h2>
+        <p>Application ${escapeHtml(state.currentUser?.applicationReference || '')} was submitted, but its latest status could not be loaded.</p>
+        <button class="btn btn-primary" onclick="window.JOIApp.refreshApplicantStatus()">Retry</button>
+        <button class="btn btn-outline" onclick="window.JOIApp.logout()">Sign Out</button>
+      </div>`;
+    }
     const application = data.application;
     const student = data.student;
     const education = student.jsonEducationalBg || {};
@@ -1150,6 +1493,14 @@
     const corrections = Array.isArray(application.jsonCorrectionRequirements)
       ? application.jsonCorrectionRequirements
       : [];
+    const latestDocuments = new Map();
+    for (const document of data.documents || []) {
+      const current = latestDocuments.get(document.strDocumentCategory);
+      if (!current || Number(document.intSubmissionVersion || 0) > Number(current.intSubmissionVersion || 0)) {
+        latestDocuments.set(document.strDocumentCategory, document);
+      }
+    }
+    const canSubmitDocuments = ['Pending', 'Correction Required'].includes(application.strAdmissionStatus);
     const statusClass = application.strAdmissionStatus === 'Approved'
       ? 'badge-success'
       : (application.strAdmissionStatus === 'Rejected' ? 'badge-danger' : 'badge-warning');
@@ -1172,6 +1523,26 @@
             <div class="kpi-card"><div class="kpi-label">Application Decision</div><div class="kpi-value"><span class="badge ${statusClass}">${escapeHtml(application.strAdmissionStatus)}</span></div><div class="kpi-sub">${escapeHtml(application.dtmReviewed || application.dtmSubmitted)}</div></div>
             <div class="kpi-card"><div class="kpi-label">Student Lifecycle</div><div class="kpi-value" style="font-size:17px;">${escapeHtml(student.strLifecycleStatus)}</div><div class="kpi-sub">${escapeHtml(student.strStudentNo)}</div></div>
           </div>
+          ${application.emailVerified ? `
+            <div class="alert-banner alert-info">
+              <div>
+                <strong>Email Verified:</strong>
+                Your email address (<code>${escapeHtml(student['hypE-mailAddress'] || '')}</code>) is verified. Your application is being reviewed by the Registrar's Office.
+              </div>
+              <span class="badge badge-success">Verified</span>
+            </div>
+          ` : `
+            <div class="alert-banner alert-inc">
+              <div>
+                <strong>Check Your Email to Verify Your Address:</strong>
+                We sent an application confirmation email with a clickable verification link to <strong>${escapeHtml(student['hypE-mailAddress'] || 'your registered email')}</strong>. Please check your <strong>inbox and spam/junk folder</strong> and click the link while your application is being reviewed by the Registrar's Office.
+                ${state.lastVerificationEmailNotice ? `<div style="margin-top:6px;font-size:12.5px;color:#991b1b;"><strong>Note:</strong> ${escapeHtml(state.lastVerificationEmailNotice)}</div>` : ''}
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" style="flex-shrink:0;" ${state.verificationEmailResending ? 'disabled' : ''} onclick="window.JOIApp.resendVerificationEmail()">
+                ${state.verificationEmailResending ? 'Sending...' : 'Resend Verification Email'}
+              </button>
+            </div>
+          `}
           ${application.strAdmissionStatus === 'Approved' ? `
             <div class="alert-banner alert-info"><div><strong>Admission approved.</strong> Your official Student ID and temporary password were sent to your registered email. Use Student Access to sign in with that Student ID. Your applicant account remains limited to this status page until the official password transition is complete.</div></div>
           ` : ''}
@@ -1184,6 +1555,40 @@
           ${application.strRegistrarRemarks && application.strAdmissionStatus !== 'Rejected' ? `
             <div class="panel-card"><div class="panel-header"><h3>Registrar Remarks</h3></div><div class="panel-body">${escapeHtml(application.strRegistrarRemarks)}</div></div>
           ` : ''}
+          <div class="panel-card">
+            <div class="panel-header"><h3>Admission Documents</h3></div>
+            <div class="panel-body">
+              <p>Accepted formats: PDF, PNG, or JPG (max 10 MB each). Rejected documents can be replaced while your application is pending.</p>
+              <div class="form-grid">
+                ${ADMISSION_DOCUMENTS.map(({ category, label }) => {
+                  const submitted = latestDocuments.get(category);
+                  const canUpload = canSubmitDocuments && (!submitted || submitted.strStatus === 'Rejected');
+                  const submittedIsImage = submitted && isImageDocument(submitted);
+                  return `<div class="form-field">
+                    <label for="applicant-status-doc-file-${category}">${escapeHtml(label)}</label>
+                    ${submitted ? `<div><span class="badge ${submitted.strStatus === 'Approved' ? 'badge-success' : (submitted.strStatus === 'Rejected' ? 'badge-danger' : 'badge-warning')}">${escapeHtml(submitted.strStatus)}</span> ${escapeHtml(submitted.strFileName || '')}</div>
+                      ${submitted.strFileUrl ? `
+                        <a href="${escapeHtml(submitted.strFileUrl)}" target="_blank" rel="noopener noreferrer">View submitted file</a>
+                        <details style="margin-top:6px;">
+                          <summary>Preview submitted ${submittedIsImage ? 'image' : 'document'}</summary>
+                          ${submittedIsImage
+                            ? `<img src="${escapeHtml(submitted.strFileUrl)}" alt="${escapeHtml(submitted.strFileName || label)}" style="max-width:100%;max-height:320px;object-fit:contain;margin-top:8px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;" />`
+                            : `<iframe title="${escapeHtml(label)} preview" src="${escapeHtml(submitted.strFileUrl)}" style="width:100%;height:320px;border:1px solid #cbd5e1;border-radius:6px;margin-top:8px;"></iframe>`}
+                        </details>` : ''}
+                      ${submitted.strRemarks ? `<small>${escapeHtml(submitted.strRemarks)}</small>` : ''}`
+                    : '<div>Not submitted</div>'}
+                    ${canUpload ? `<input id="applicant-status-doc-file-${category}" type="file" accept="${ADMISSION_DOC_ACCEPT}"
+                      data-filename-target="applicant-status-doc-name-${category}"
+                      onchange="window.JOIApp.selectApplicationDocument('${category}', this)" />
+                      <small id="applicant-status-doc-name-${category}">${escapeHtml(state.applicationDocuments[category]?.name || 'No file selected')}</small>
+                      <button class="btn btn-primary btn-sm" onclick="window.JOIApp.uploadApplicantDocument('${category}')">Upload ${submitted?.strStatus === 'Rejected' ? 'Replacement' : 'Document'}</button>`
+                    : ''}
+                  </div>`;
+                }).join('')}
+              </div>
+              ${!canSubmitDocuments ? '<small>Further uploads are available from the Student Portal after admission approval.</small>' : ''}
+            </div>
+          </div>
           <div class="panel-card">
             <div class="panel-header"><h3>Submitted Application Information</h3></div>
             <div class="panel-body">
@@ -1247,7 +1652,7 @@
 
     const tabs = [
       { id: 'overview', label: 'Dashboard & Schedule' },
-      { id: 'payments', label: 'Online QR Payment & Promissory Note' },
+      { id: 'payments', label: 'Online QR Payment' },
       { id: 'documents', label: `Admission Documents ${b.documents.length}` },
       { id: 'profile', label: 'Student Profile' },
       { id: 'contacts', label: `Official Notices & Inquiries ${b.contacts.length}` }
@@ -1288,8 +1693,8 @@
           </div>
           <div class="kpi-card">
             <div class="kpi-label">Outstanding Balance</div>
-            <div class="kpi-value" style="color:${assess.balance > 0 ? '#b45309' : '#157347'};">${formatPHP(assess.balance)}</div>
-            <div class="kpi-sub">Total Assessment: ${formatPHP(assess.grossAssessment)}</div>
+            <div class="kpi-value" data-student-outstanding style="color:${assess.balance > 0 ? '#b45309' : '#157347'};">${formatPHP(assess.balance)}</div>
+            <div class="kpi-sub">Total Assessment: <span data-student-gross-assessment>${formatPHP(assess.grossAssessment)}</span></div>
           </div>
         </div>
 
@@ -1300,8 +1705,8 @@
               ${activeStudent
                 ? `<button class="btn btn-outline btn-sm" onclick="window.JOIApp.printRegistrationForm(${stu.lngStudentID}, 'pre-registration')">Print Pre-Registration Form</button>`
                 : ''}
-              ${stu.strLifecycleStatus === 'Officially Enrolled' && Number(stu.ysnDeanPreRegReleased) === 1
-                ? `<button class="btn btn-primary btn-sm" onclick="window.JOIApp.printRegistrationForm(${stu.lngStudentID}, 'official-registration')">Print Official Registration Form</button>`
+              ${stu.strLifecycleStatus === 'Officially Enrolled'
+                ? `<button class="btn btn-primary btn-sm" onclick="window.JOIApp.printRegistrationForm(${stu.lngStudentID}, 'official-registration')">View Official Registration Form</button>`
                 : ''}
             </div>
           </div>
@@ -1452,9 +1857,6 @@
       `;
     } else if (state.studentTab === 'payments') {
       const latestPayment = b.payments.find((payment) => payment.strReceiptStoragePath) || null;
-      const latestPaymentStatus = latestPayment?.strStatus === 'Pending Verification'
-        ? 'For Approval'
-        : latestPayment?.strStatus;
       const selectedPaymentMethod = latestPayment?.strPaymentMethod === 'QR Ph Dynamic (All Banks / InstaPay)'
         ? 'QR Ph Dynamic (All Banks / InstaPay)'
         : 'QR Ph Dynamic (GCash)';
@@ -1466,7 +1868,7 @@
         <div class="panel-card">
           <div class="panel-header">
             <h3>Online QR Payment &amp; Itemized Financial Assessment Breakdown</h3>
-            <span class="badge ${assess.balance === 0 ? 'badge-success' : 'badge-warning'}">
+            <span class="badge ${assess.balance === 0 ? 'badge-success' : 'badge-warning'}" data-student-payment-balance>
               ${assess.balance === 0 ? 'Fully Settled' : `Outstanding: ${formatPHP(assess.balance)}`}
             </span>
           </div>
@@ -1475,8 +1877,8 @@
               <div style="background:#fff8e6;border:1px solid #facc15;border-radius:10px;padding:14px;margin-bottom:18px;">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px;">
                   <strong>Latest Payment Submission</strong>
-                  <span class="badge ${latestPayment.strStatus === 'Paid / Verified' ? 'badge-success' : (latestPayment.strStatus === 'Failed / Rejected' ? 'badge-danger' : 'badge-warning')}">
-                    ${escapeHtml(latestPaymentStatus)}
+                  <span class="badge ${paymentStatusBadgeClass(latestPayment.strStatus)}" data-payment-status-id="${Number(latestPayment.lngPaymentID)}">
+                    ${escapeHtml(paymentStatusLabel(latestPayment.strStatus))}
                   </span>
                 </div>
                 ${latestPayment.strStatus === 'Pending Verification'
@@ -1528,11 +1930,11 @@
                     </tr>
                     <tr>
                       <td>Less: Verified QR Payments</td>
-                      <td style="text-align:right;font-weight:600;color:var(--joi-success);">- ${formatPHP(assess.verifiedPayments)}</td>
+                      <td data-student-verified-payments style="text-align:right;font-weight:600;color:var(--joi-success);">- ${formatPHP(assess.verifiedPayments)}</td>
                     </tr>
                     <tr style="background:#fff8e6;">
                       <td><strong>Net Outstanding Balance</strong></td>
-                      <td style="text-align:right;font-weight:700;font-size:15px;color:#b45309;">${formatPHP(assess.balance)}</td>
+                      <td data-student-outstanding style="text-align:right;font-weight:700;font-size:15px;color:${assess.balance > 0 ? '#b45309' : '#157347'};">${formatPHP(assess.balance)}</td>
                     </tr>
                   </tbody>
                 </table>
@@ -1572,7 +1974,7 @@
 
         <div class="panel-card">
           <div class="panel-header">
-            <h3>Submitted QR Payment History &amp; Promissory Notes (FR-005)</h3>
+            <h3>Submitted QR Payment History</h3>
           </div>
           <div class="panel-body">
             <div class="data-table-wrap">
@@ -1597,8 +1999,8 @@
                         ? `<a href="${escapeHtml(p.strReceiptUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(p.strReceiptFileName)}</a>`
                         : escapeHtml(p.strReceiptFileName)}</td>
                       <td>
-                        <span class="badge ${p.strStatus.includes('Paid') ? 'badge-success' : (p.strStatus.includes('Pending') ? 'badge-warning' : 'badge-danger')}">
-                          ${escapeHtml(p.strStatus === 'Pending Verification' ? 'For Approval' : p.strStatus)}
+                        <span class="badge ${paymentStatusBadgeClass(p.strStatus)}" data-payment-status-id="${Number(p.lngPaymentID)}">
+                          ${escapeHtml(paymentStatusLabel(p.strStatus))}
                         </span>
                       </td>
                       <td>${escapeHtml(p.strVerifierName || 'Pending Finance Review')} &mdash; ${escapeHtml(p.strRemarks)}</td>
@@ -1607,34 +2009,6 @@
                 </tbody>
               </table>
             </div>
-
-            ${b.promissoryNotes.length > 0 ? `
-              <h4 style="margin:18px 0 10px;color:var(--joi-navy-dark);">Recorded Promissory Notes (FR-005)</h4>
-              <div class="data-table-wrap">
-                <table class="data-table">
-                  <thead>
-                    <tr>
-                      <th>Promissory Note Ref</th>
-                      <th>Covered Amount</th>
-                      <th>Agreement Terms</th>
-                      <th>Deferred Due Date</th>
-                      <th>Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    ${b.promissoryNotes.map((pn) => `
-                      <tr>
-                        <td><code>${escapeHtml(pn.strNoteReferenceNo)}</code></td>
-                        <td><strong>${formatPHP(pn.curCoveredAmount)}</strong></td>
-                        <td>${escapeHtml(pn.strAgreementTerms)}</td>
-                        <td>${escapeHtml(pn.dteDeferredDueDate)}</td>
-                        <td><span class="badge badge-success">${escapeHtml(pn.strStatus)}</span></td>
-                      </tr>
-                    `).join('')}
-                  </tbody>
-                </table>
-              </div>
-            ` : ''}
           </div>
         </div>
       `;
@@ -1650,7 +2024,7 @@
             <h3>Admission Documents &amp; Registrar Verification</h3>
           </div>
           <div class="panel-body">
-            <p>Upload an actual PDF for each requirement. Rejected files can be replaced; every submission and review remains in history.</p>
+            <p>Accepted formats: PDF, PNG, or JPG (max 10 MB each). Rejected files can be replaced; every submission and review remains in history.</p>
             <div class="form-grid">
               ${documentCategories.map(([category, label]) => {
                 const submissions = b.documents.filter((document) => document.strDocumentCategory === category)
@@ -1658,16 +2032,19 @@
                 const latest = submissions[0];
                 const status = latest?.strStoragePath ? latest.strStatus : 'Not Submitted';
                 const canUpload = activeStudent && (!latest || ['Rejected', 'Not Submitted'].includes(status));
+                const latestIsImage = latest && isImageDocument(latest);
                 return `<section style="background:#f8fafc;padding:16px;border-radius:10px;border:1px solid #cbd5e1;">
                   <h4>${escapeHtml(label)}</h4>
                   <p>Status: <span class="badge ${status === 'Approved' ? 'badge-success' : (status === 'Rejected' ? 'badge-danger' : 'badge-warning')}">${escapeHtml(status)}</span></p>
                   ${latest?.strRemarks ? `<p>Registrar remarks: ${escapeHtml(latest.strRemarks)}</p>` : ''}
                   ${latest?.strStoragePath ? `<p>Latest file: <a href="${escapeHtml(latest.strFileUrl || '')}" target="_blank" rel="noopener noreferrer">${escapeHtml(latest.strFileName)}</a> &bull; ${escapeHtml(latest.dteUploaded)} &bull; ${escapeHtml(latest.strFileSize)}</p>
-                    <details><summary>Preview latest PDF</summary><iframe title="${escapeHtml(label)} preview" src="${escapeHtml(latest.strFileUrl || '')}" style="width:100%;height:360px;border:0;"></iframe></details>` : '<p>No file submitted. Legacy filename records are not treated as uploaded documents.</p>'}
-                  <label for="stu-doc-file-${category}">Choose PDF file</label>
-                  <input id="stu-doc-file-${category}" type="file" accept="application/pdf,.pdf" onchange="window.JOIApp.previewStudentDocument('${category}',this)" ${canUpload ? '' : 'disabled'} />
-                  <a id="stu-doc-preview-${category}" style="display:none;" target="_blank" rel="noopener noreferrer">Preview selected PDF</a>
-                  <button class="btn btn-primary btn-sm" onclick="window.JOIApp.uploadStudentDocument('${category}')" ${canUpload ? '' : 'disabled'}>${status === 'Rejected' ? 'Replace Rejected PDF' : 'Upload PDF'}</button>
+                    <details><summary>Preview latest ${latestIsImage ? 'image' : 'document'}</summary>${latestIsImage
+                      ? `<img src="${escapeHtml(latest.strFileUrl || '')}" alt="${escapeHtml(latest.strFileName || label)}" style="max-width:100%;max-height:360px;object-fit:contain;margin-top:8px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;" />`
+                      : `<iframe title="${escapeHtml(label)} preview" src="${escapeHtml(latest.strFileUrl || '')}" style="width:100%;height:360px;border:0;"></iframe>`}</details>` : '<p>No file submitted. Legacy filename records are not treated as uploaded documents.</p>'}
+                  <label for="stu-doc-file-${category}">Choose PDF, PNG, or JPG file</label>
+                  <input id="stu-doc-file-${category}" type="file" accept="${ADMISSION_DOC_ACCEPT}" onchange="window.JOIApp.previewStudentDocument('${category}',this)" ${canUpload ? '' : 'disabled'} />
+                  <a id="stu-doc-preview-${category}" style="display:none;" target="_blank" rel="noopener noreferrer">Preview selected file</a>
+                  <button class="btn btn-primary btn-sm" onclick="window.JOIApp.uploadStudentDocument('${category}')" ${canUpload ? '' : 'disabled'}>${status === 'Rejected' ? 'Replace Rejected Document' : 'Upload Document'}</button>
                 </section>`;
               }).join('')}
             </div>
@@ -1683,7 +2060,7 @@
                   <td>${escapeHtml(document.dteUploaded)}</td>
                   <td><span class="badge ${document.strStatus === 'Approved' ? 'badge-success' : (document.strStatus === 'Rejected' ? 'badge-danger' : 'badge-warning')}">${escapeHtml(document.strStatus)}</span></td>
                   <td>${escapeHtml(document.strRemarks || '—')}</td>
-                </tr>`).join('') || '<tr><td colspan="5">No PDFs have been submitted.</td></tr>'}</tbody>
+                </tr>`).join('') || '<tr><td colspan="5">No documents have been submitted.</td></tr>'}</tbody>
             </table></div>
           </div>
         </div>
@@ -1878,10 +2255,8 @@
                   const history = (profile.documentHistory || []).filter((entry) => Number(entry.lngDocID) === Number(document.lngDocID));
                   return `<tr>
                     <td>${escapeHtml(document.strDocType)}<br/><small>Version ${escapeHtml(document.intSubmissionVersion || '—')}</small></td>
-                    <td>${document.strFileUrl
-                      ? `<a href="${escapeHtml(document.strFileUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(document.strFileName)}</a><details><summary>Preview PDF</summary><iframe title="${escapeHtml(document.strDocType)} preview" src="${escapeHtml(document.strFileUrl)}" style="width:100%;height:420px;border:0;"></iframe></details>`
-                      : '<span class="badge badge-warning">Not Submitted — resubmission required</span>'}</td>
-                    <td>${escapeHtml(document.dteUploaded || '—')}</td>
+                    <td>${registrarDocumentFileCell(document)}</td>
+                    <td>${escapeHtml(formatSubmittedDate(document.dteUploaded) || '—')}</td>
                     <td><span class="badge ${document.strStatus === 'Approved' ? 'badge-success' : (document.strStatus === 'Rejected' ? 'badge-danger' : 'badge-warning')}">${escapeHtml(document.strStatus)}</span></td>
                     <td>${escapeHtml(document.strRemarks || '—')}<br/><small>${history.map((entry) => `${escapeHtml(entry.strAction)}: ${escapeHtml(entry.strStatus)} — ${escapeHtml(entry.strRemarks || '')}`).join('<br/>')}</small></td>
                     <td>${document.strStoragePath && ['Pending', 'Rejected'].includes(document.strStatus) ? `
@@ -1928,9 +2303,7 @@
               ${!page ? '<tr><td colspan="5">Loading records...</td></tr>' : page.records.map(({ student: record, course, application }) => {
                 const loads = ov.subjectLoads.filter((load) => Number(load.lngStudentID) === Number(record.lngStudentID));
                 const studentDocs = ov.documents.filter((doc) => Number(doc.lngStudentID) === Number(record.lngStudentID));
-                const approvedNotes = ov.promissoryNotes.filter((note) => Number(note.lngStudentID) === Number(record.lngStudentID) && note.strStatus === 'Approved');
-                const approvedCoverage = approvedNotes.reduce((sum, note) => sum + Number(note.curCoveredAmount || 0), 0);
-                const financialState = Number(record.curOutstandingBalance || 0) <= approvedCoverage ? 'Cleared' : `Outstanding ${formatPHP(Number(record.curOutstandingBalance || 0) - approvedCoverage)}`;
+                const financialState = Number(record.curOutstandingBalance || 0) <= 0 ? 'Cleared' : `Outstanding ${formatPHP(Number(record.curOutstandingBalance || 0))}`;
                 const documentLabels = ['form-138', 'good-moral', 'birth-certificate'].map((category) => {
                   const latest = studentDocs.filter((doc) => doc.strDocumentCategory === category).sort((a, b) => Number(b.intSubmissionVersion || 0) - Number(a.intSubmissionVersion || 0))[0];
                   return latest?.strStatus === 'Approved' && latest.strStoragePath ? 'Approved' : (latest?.strStatus === 'Rejected' ? 'Resubmit' : (latest?.strStoragePath ? 'Pending' : 'Not Submitted'));
@@ -2024,6 +2397,7 @@
                     <th>Student / Applicant</th>
                     <th>Document Type</th>
                     <th>Digital File</th>
+                    <th>Uploaded</th>
                     <th>Status</th>
                     <th>Remarks</th>
                     <th>Registrar Action</th>
@@ -2037,9 +2411,8 @@
                         <small style="color:#64748b;">${escapeHtml(d.strStudentNo)} &bull; ${escapeHtml(d.strEmail)}</small>
                       </td>
                       <td>${escapeHtml(d.strDocType)}</td>
-                      <td>${d.strFileUrl
-                        ? `<a href="${escapeHtml(d.strFileUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(d.strFileName)}</a>`
-                        : '<span class="badge badge-warning">Not Submitted — no stored file</span>'}</td>
+                      <td>${registrarDocumentFileCell(d)}</td>
+                      <td>${escapeHtml(formatSubmittedDate(d.dteUploaded) || '—')}</td>
                       <td>
                         <span class="badge ${d.strStatus === 'Approved' ? 'badge-success' : (d.strStatus === 'Rejected' ? 'badge-danger' : 'badge-warning')}">
                           ${escapeHtml(d.strStatus)}
@@ -2049,12 +2422,12 @@
                       <td>
                         <div style="display:flex;gap:6px;flex-wrap:wrap;">
                           <input id="doc-review-remarks-${d.lngDocID}" type="text" placeholder="Rejection reason" />
-                          <button class="btn btn-success btn-sm" ${d.strFileUrl ? '' : 'disabled'} onclick="window.JOIApp.registrarReviewDoc(${d.lngDocID}, 'Approved')">Approve</button>
-                          <button class="btn btn-danger btn-sm" ${d.strFileUrl ? '' : 'disabled'} onclick="window.JOIApp.registrarReviewDoc(${d.lngDocID}, 'Rejected')">Reject</button>
+                          <button class="btn btn-success btn-sm" ${d.strStoragePath ? '' : 'disabled'} onclick="window.JOIApp.registrarReviewDoc(${d.lngDocID}, 'Approved')">Approve</button>
+                          <button class="btn btn-danger btn-sm" ${d.strStoragePath ? '' : 'disabled'} onclick="window.JOIApp.registrarReviewDoc(${d.lngDocID}, 'Rejected')">Reject</button>
                         </div>
                       </td>
                     </tr>
-                  `).join('')}
+                  `).join('') || '<tr><td colspan="7">No document submissions yet.</td></tr>'}
                 </tbody>
               </table>
             </div>
@@ -2066,6 +2439,13 @@
             <h3>Student Academic Clearance, INC Grace Period &amp; Pre-Registration Release</h3>
           </div>
           <div class="panel-body">
+            <div style="display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin-bottom:16px;padding:12px;background:#f8fafc;border:1px solid #dbe3ee;border-radius:8px;">
+              <div class="form-field" style="margin:0;">
+                <label for="reg-pre-reg-days">Pre-Registration Validity (days)</label>
+                <input id="reg-pre-reg-days" type="number" min="1" step="1" value="${Number(ov.systemConfig?.intPreRegistrationValidityDays || 7)}" />
+              </div>
+              <button class="btn btn-outline btn-sm" onclick="window.JOIApp.registrarSaveRegistrationSettings()">Save Form Setting</button>
+            </div>
             <div class="data-table-wrap">
               <table class="data-table">
                 <thead>
@@ -2073,6 +2453,7 @@
                     <th>Student No.</th>
                     <th>Student Name</th>
                     <th>Type &amp; Program</th>
+                    <th>Registration Form Data</th>
                     <th>INC Grade Status</th>
                     <th>Pre-Reg Form</th>
                     <th>Enrollment Status</th>
@@ -2084,7 +2465,16 @@
                     <tr>
                       <td><code>${escapeHtml(s.strStudentNo)}</code></td>
                       <td><strong>${escapeHtml(s.strFirstName)} ${escapeHtml(s.strLastName)}</strong></td>
-                      <td>${escapeHtml(s.strStudentType)} &bull; ${escapeHtml(s.strCourseCode || 'BSCOE')} (Yr ${s.intYearLevel || 1})</td>
+                      <td>${escapeHtml(s.strStudentType)} &bull; ${escapeHtml(s.strCourseCode || '')}${s.intYearLevel ? ` (Yr ${escapeHtml(s.intYearLevel)})` : ''}</td>
+                      <td>
+                        <select id="reg-stu-type-${s.lngStudentID}" aria-label="Regular or irregular status">
+                          <option value="" ${!s.strRegistrationStatus ? 'selected' : ''}>Select status</option>
+                          ${['Regular', 'Irregular'].map((value) => `
+                            <option value="${value}" ${s.strRegistrationStatus === value ? 'selected' : ''}>${value}</option>
+                          `).join('')}
+                        </select>
+                        <input id="reg-stu-gender-${s.lngStudentID}" type="text" value="${escapeHtml(s.strGender || '')}" placeholder="Gender (optional)" aria-label="Gender" />
+                      </td>
                       <td>
                         ${s.ysnHasINC
                           ? `<span class="badge badge-warning">INC: ${escapeHtml(s.strINCSubject)}</span>`
@@ -2155,12 +2545,20 @@
                 <input id="sec-units" type="number" min="1" max="6" value="${editSec ? editSec.intUnits : 3}" />
               </div>
               <div class="form-field">
+                <label>Lecture Units (leave blank if unknown)</label>
+                <input id="sec-lec-units" type="number" min="0" step="1" value="${editSec && editSec.intLectureUnits !== null ? editSec.intLectureUnits : ''}" />
+              </div>
+              <div class="form-field">
+                <label>Lab Units (leave blank if unknown)</label>
+                <input id="sec-lab-units" type="number" min="0" step="1" value="${editSec && editSec.intLabUnits !== null ? editSec.intLabUnits : ''}" />
+              </div>
+              <div class="form-field">
                 <label>Schedule</label>
-                <input id="sec-schedule" type="text" value="${escapeHtml(editSec ? editSec.strSchedule : 'MWF 09:00 AM - 10:30 AM')}" />
+                <input id="sec-schedule" type="text" value="${escapeHtml(editSec ? editSec.strSchedule : '')}" />
               </div>
               <div class="form-field">
                 <label>Assigned Room</label>
-                <input id="sec-room" type="text" value="${escapeHtml(editSec ? editSec.strRoom : 'Salcedo Hall 301')}" />
+                <input id="sec-room" type="text" value="${escapeHtml(editSec ? editSec.strRoom : '')}" />
               </div>
               <div class="form-field">
                 <label>Prerequisite Code</label>
@@ -2197,6 +2595,7 @@
                     <th>Block / Section</th>
                     <th>Subject</th>
                     <th>Units</th>
+                    <th>LEC / LAB</th>
                     <th>Schedule &amp; Room</th>
                     <th>Faculty</th>
                     <th>Prerequisite</th>
@@ -2210,6 +2609,7 @@
                       <td><span class="badge badge-navy">${escapeHtml(s.strSectionName)}</span></td>
                       <td><strong>${escapeHtml(s.strSubjectCode)}</strong> &mdash; ${escapeHtml(s.strSubjectTitle)}</td>
                       <td>${s.intUnits}</td>
+                      <td>${escapeHtml(s.intLectureUnits ?? '')} / ${escapeHtml(s.intLabUnits ?? '')}</td>
                       <td>${escapeHtml(s.strSchedule)}<br/><small style="color:#64748b;">${escapeHtml(s.strRoom)}</small></td>
                       <td>${escapeHtml(s.strProfessorName || 'TBA')}</td>
                       <td><code>${escapeHtml(s.strPrerequisiteCode)}</code></td>
@@ -2425,31 +2825,6 @@
       `;
     } else if (state.staffTab === 'finance-payments') {
       content = `
-        <div class="kpi-grid">
-          <div class="kpi-card">
-            <div class="kpi-label">Pending QR Receipts</div>
-            <div class="kpi-value" style="color:#b45309;">${ov.payments.filter((p) => p.strStatus === 'Pending Verification').length}</div>
-            <div class="kpi-sub">Awaiting Finance verification</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-label">Verified QR Collections</div>
-            <div class="kpi-value" style="color:#157347;">
-              ${formatPHP(ov.payments.filter((p) => p.strStatus === 'Paid / Verified').reduce((a, b) => a + Number(b.curAmount), 0))}
-            </div>
-            <div class="kpi-sub">Verified Collections</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-label">Active Promissory Notes</div>
-            <div class="kpi-value">${ov.promissoryNotes.length}</div>
-            <div class="kpi-sub">Deferred Installment Registry</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-label">Officially Enrolled Students</div>
-            <div class="kpi-value">${ov.students.filter((s) => s.strLifecycleStatus === 'Officially Enrolled').length}</div>
-            <div class="kpi-sub">Confirmed by Registrar</div>
-          </div>
-        </div>
-
         <div class="panel-card">
           <div class="panel-header">
             <h3>Student Balances &amp; Assessment Overview</h3>
@@ -2492,9 +2867,10 @@
                   <tr>
                     <th>Reference No.</th>
                     <th>Student</th>
-                    <th>Channel</th>
+                    <th>Payment Method</th>
                     <th>Amount</th>
-                    <th>Receipt File</th>
+                    <th>Receipt</th>
+                    <th>Date Submitted</th>
                     <th>Payment Status</th>
                     <th>Student Enrollment Tag</th>
                     <th>Finance Action</th>
@@ -2505,92 +2881,30 @@
                     <tr>
                       <td><code>${escapeHtml(p.strReferenceNo)}</code></td>
                       <td><strong>${escapeHtml(p.strFirstName)} ${escapeHtml(p.strLastName)}</strong><br/><small>${escapeHtml(p.strStudentNo)}</small></td>
-                      <td>${escapeHtml(p.strPaymentMethod.replace(/\s*\([^)]*\)/g, ''))}</td>
+                      <td>${escapeHtml(p.strPaymentMethod)}</td>
                       <td><strong>${formatPHP(p.curAmount)}</strong></td>
-                      <td>${p.strReceiptUrl
-                        ? `<a href="${escapeHtml(p.strReceiptUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(p.strReceiptFileName)}</a>`
-                        : `<code>${escapeHtml(p.strReceiptFileName)}</code>`}</td>
+                      <td>
+                        ${p.strReceiptUrl
+                          ? `<button class="btn btn-outline btn-sm" onclick="window.JOIApp.openFinanceReceipt(${Number(p.lngPaymentID)})">View Receipt</button>`
+                          : '<span class="text-muted">No receipt uploaded</span>'}
+                      </td>
+                      <td>${escapeHtml(formatSubmittedDate(p.dteCreated))}</td>
                       <td>
                         <span class="badge ${p.strStatus === 'Paid / Verified' ? 'badge-success' : (p.strStatus.includes('Pending') ? 'badge-warning' : 'badge-danger')}">
-                          ${escapeHtml(p.strStatus)}
+                          ${escapeHtml(paymentStatusLabel(p.strStatus))}
                         </span>
                       </td>
                       <td><span class="badge badge-navy">${escapeHtml(p.strEnrollmentStatus)}</span></td>
                       <td>
                         <div style="display:flex;gap:6px;">
                           <button class="btn btn-success btn-sm" onclick="window.JOIApp.financeVerifyPayment(${p.lngPaymentID}, 'Paid / Verified')">
-                            Verify Payment
+                            Approve Payment
                           </button>
                           <button class="btn btn-danger btn-sm" onclick="window.JOIApp.financeVerifyPayment(${p.lngPaymentID}, 'Failed / Rejected')">
                             Reject
                           </button>
                         </div>
                       </td>
-                    </tr>
-                  `).join('')}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-
-        <div class="panel-card">
-          <div class="panel-header">
-            <h3>Manual Promissory Note Logging &amp; Deferred Schedule Registry</h3>
-          </div>
-          <div class="panel-body">
-            <div style="background:#f8fafc;padding:16px;border-radius:10px;border:1px solid #cbd5e1;margin-bottom:18px;">
-              <h4 style="font-size:13.5px;margin-bottom:10px;color:var(--joi-navy-dark);">Record Approved Paper Promissory Note into Database</h4>
-              <div class="form-grid">
-                <div class="form-field">
-                  <label>Select Student</label>
-                  <select id="pn-student-id">
-                    ${ov.students.map((s) => `
-                      <option value="${s.lngStudentID}">${escapeHtml(s.strStudentNo)} &mdash; ${escapeHtml(s.strFirstName)} ${escapeHtml(s.strLastName)} &mdash; Balance: ${formatPHP(s.curOutstandingBalance)}</option>
-                    `).join('')}
-                  </select>
-                </div>
-                <div class="form-field">
-                  <label>Covered Deferred Amount &mdash; PHP</label>
-                  <input id="pn-amount" type="number" step="0.01" value="19150.00" />
-                </div>
-                <div class="form-field">
-                  <label>Deferred Payment Due Date</label>
-                  <input id="pn-due-date" type="date" value="2026-12-15" />
-                </div>
-                <div class="form-field" style="grid-column: span 3;">
-                  <label>Agreement Terms &amp; Co-Maker Details</label>
-                  <input id="pn-terms" type="text" value="Approved paper Promissory Note signed by parent/guardian; payable prior to Final Examinations." />
-                </div>
-              </div>
-              <button class="btn btn-primary" onclick="window.JOIApp.financeLogPromissoryNote()">
-                Log Approved Promissory Note
-              </button>
-            </div>
-
-            <div class="data-table-wrap">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Note Ref No.</th>
-                    <th>Student</th>
-                    <th>Covered Amount</th>
-                    <th>Agreement Terms</th>
-                    <th>Deferred Due Date</th>
-                    <th>Logged By</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${ov.promissoryNotes.map((pn) => `
-                    <tr>
-                      <td><code>${escapeHtml(pn.strNoteReferenceNo)}</code></td>
-                      <td><strong>${escapeHtml(pn.strFirstName)} ${escapeHtml(pn.strLastName)}</strong> ${escapeHtml(pn.strStudentNo)}</td>
-                      <td><strong>${formatPHP(pn.curCoveredAmount)}</strong></td>
-                      <td>${escapeHtml(pn.strAgreementTerms)}</td>
-                      <td>${escapeHtml(pn.dteDeferredDueDate)}</td>
-                      <td>${escapeHtml(pn.strLoggedByName || 'Finance Staff')}</td>
-                      <td><span class="badge badge-success">${escapeHtml(pn.strStatus)}</span></td>
                     </tr>
                   `).join('')}
                 </tbody>
@@ -2659,7 +2973,10 @@
                       <button class="btn btn-outline btn-sm" onclick="window.JOIApp.facultySaveGrade(${l.lngLoadID}, 'draft')">Save Draft</button>
                       <button class="btn btn-primary btn-sm" ${canSubmit ? '' : 'disabled'} onclick="window.JOIApp.facultySaveGrade(${l.lngLoadID}, 'submit')">Submit to Dean</button>
                     </td>
-                    <td><button class="btn btn-outline btn-sm" onclick="window.JOIApp.printRegistrationForm(${l.lngStudentID}, 'pre-registration')">Pre-Reg</button></td>
+                    <td>
+                      <button class="btn btn-outline btn-sm" onclick="window.JOIApp.printRegistrationForm(${l.lngStudentID}, 'pre-registration')">Pre-Reg</button>
+                      <button class="btn btn-primary btn-sm" onclick="window.JOIApp.printRegistrationForm(${l.lngStudentID}, 'official-registration')">Official</button>
+                    </td>
                   </tr>
                 `).join('') || '<tr><td colspan="6" style="text-align:center;">No student grade records in your assigned classes.</td></tr>'}
               </tbody>
@@ -2707,7 +3024,23 @@
         </div>
       `;
     } else if (state.staffTab === 'dean-grade-approvals') {
+      const deanStudents = [...new Map(ov.subjectLoads.map((load) => [
+        String(load.lngStudentID),
+        load
+      ])).values()];
       content = `
+        <div class="panel-card">
+          <div class="panel-header"><h3>Print Registration Forms</h3></div>
+          <div class="panel-body" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <select id="dean-registration-print-student" style="min-width:280px;padding:8px;border:1px solid #cbd5e1;border-radius:6px;">
+              ${deanStudents.map((s) => `
+                <option value="${s.lngStudentID}">${escapeHtml(s.strStudentNo)} &mdash; ${escapeHtml(s.strLastName)}, ${escapeHtml(s.strFirstName)}</option>
+              `).join('')}
+            </select>
+            <button class="btn btn-outline btn-sm" ${deanStudents.length ? '' : 'disabled'} onclick="window.JOIApp.printSelectedRegistrationForm('pre-registration', 'dean-registration-print-student')">Pre-Registration Form</button>
+            <button class="btn btn-primary btn-sm" ${deanStudents.length ? '' : 'disabled'} onclick="window.JOIApp.printSelectedRegistrationForm('official-registration', 'dean-registration-print-student')">Official Registration Form</button>
+          </div>
+        </div>
         <div class="panel-card">
           <div class="panel-header"><h3>Submitted Grades — ${escapeHtml(ov.college?.strCollegeName || 'College')}</h3></div>
           <div class="panel-body"><div class="data-table-wrap">
@@ -2779,6 +3112,7 @@
         strActiveSemester: '1st Semester AY 2026-2027',
         curDefaultPerUnitFee: 1850,
         curDefaultMiscFee: 6850,
+        intPreRegistrationValidityDays: 7,
         ysnApplicationsOpen: 1
       };
       content = `
@@ -2800,6 +3134,10 @@
               <div class="form-field">
                 <label>Default Miscellaneous Fee (PHP)</label>
                 <input id="cfg-misc-fee" type="number" step="0.01" value="${Number(cfg.curDefaultMiscFee || 6850)}" />
+              </div>
+              <div class="form-field">
+                <label>Pre-Registration Validity (days)</label>
+                <input id="cfg-pre-reg-days" type="number" min="1" step="1" value="${Number(cfg.intPreRegistrationValidityDays || 7)}" />
               </div>
               <div class="form-field">
                 <label>Online Applications Portal</label>
@@ -3008,6 +3346,73 @@
       `;
     }
 
+    const receiptPayment = state.financeReceiptPreviewPaymentId === null
+      ? null
+      : ov.payments.find((payment) => Number(payment.lngPaymentID) === state.financeReceiptPreviewPaymentId);
+    const receiptPreview = state.staffTab === 'finance-payments' && receiptPayment?.strReceiptUrl
+      ? `
+        <div class="modal-backdrop receipt-preview-backdrop" role="presentation" onclick="window.JOIApp.closeFinanceReceipt()">
+          <section class="modal-box receipt-preview-box" role="dialog" aria-modal="true" aria-labelledby="finance-receipt-title" onclick="event.stopPropagation()">
+            <header class="receipt-preview-header">
+              <div>
+                <h2 id="finance-receipt-title">Payment Receipt</h2>
+                <p>${escapeHtml(receiptPayment.strFirstName)} ${escapeHtml(receiptPayment.strLastName)} &bull; ${escapeHtml(receiptPayment.strStudentNo)} &bull; ${formatPHP(receiptPayment.curAmount)}</p>
+              </div>
+              <button type="button" class="btn btn-outline btn-sm" aria-label="Close receipt preview" onclick="window.JOIApp.closeFinanceReceipt()">Close</button>
+            </header>
+            <div class="receipt-preview-content">
+              <img class="receipt-preview-image" src="${escapeHtml(receiptPayment.strReceiptUrl)}" alt="Uploaded payment receipt for ${escapeHtml(receiptPayment.strStudentNo)}" />
+            </div>
+            <footer class="receipt-preview-footer">
+              <span>${escapeHtml(receiptPayment.strPaymentMethod)}</span>
+              <span>${escapeHtml(formatSubmittedDate(receiptPayment.dteCreated))}</span>
+              <span>${escapeHtml(receiptPayment.strStatus)}</span>
+              <a href="${escapeHtml(receiptPayment.strReceiptUrl)}" target="_blank" rel="noopener noreferrer">Open image in new tab</a>
+            </footer>
+          </section>
+        </div>
+      `
+      : '';
+
+    const registrarDocumentPreview = state.registrarDocumentPreview;
+    const previewMimeType = String(registrarDocumentPreview?.strMimeType || '').toLowerCase();
+    const previewFileName = String(registrarDocumentPreview?.strFileName || '');
+    const isPreviewImage = previewMimeType.startsWith('image/')
+      || /\.(png|jpe?g|webp|gif)$/i.test(previewFileName);
+    const isPreviewPdf = previewMimeType === 'application/pdf' || /\.pdf$/i.test(previewFileName);
+    let documentPreviewContent = '<p class="document-preview-message">Preparing a secure document preview…</p>';
+    if (registrarDocumentPreview?.previewError) {
+      documentPreviewContent = `<p class="document-preview-message" role="alert">${escapeHtml(registrarDocumentPreview.previewError)}</p>`;
+    } else if (registrarDocumentPreview?.previewUrl && isPreviewImage) {
+      documentPreviewContent = `<img class="document-preview-image" src="${escapeHtml(registrarDocumentPreview.previewUrl)}" alt="${escapeHtml(previewFileName || registrarDocumentPreview.strDocType)}" />`;
+    } else if (registrarDocumentPreview?.previewUrl && isPreviewPdf) {
+      documentPreviewContent = `<iframe class="document-preview-frame" title="${escapeHtml(registrarDocumentPreview.strDocType)} document preview" src="${escapeHtml(registrarDocumentPreview.previewUrl)}" referrerpolicy="no-referrer"></iframe>`;
+    } else if (registrarDocumentPreview?.previewUrl) {
+      documentPreviewContent = `<p class="document-preview-message">This file type cannot be previewed in the portal. <a href="${escapeHtml(registrarDocumentPreview.previewUrl)}" target="_blank" rel="noopener noreferrer">Open the uploaded file</a>.</p>`;
+    }
+
+    const documentPreview = registrarDocumentPreview
+      ? `
+        <div class="modal-backdrop document-preview-backdrop" role="presentation" onclick="window.JOIApp.closeRegistrarDocument()">
+          <section class="modal-box document-preview-box" role="dialog" aria-modal="true" aria-labelledby="registrar-document-preview-title" onclick="event.stopPropagation()">
+            <header class="document-preview-header">
+              <div>
+                <h2 id="registrar-document-preview-title">${escapeHtml(registrarDocumentPreview.strDocType)}</h2>
+                <p>${escapeHtml(registrarDocumentPreview.strFileName)} &bull; ${escapeHtml(formatSubmittedDate(registrarDocumentPreview.dteUploaded) || 'Date unavailable')}</p>
+              </div>
+              <button type="button" class="btn btn-outline btn-sm" aria-label="Close document preview" onclick="window.JOIApp.closeRegistrarDocument()">Close</button>
+            </header>
+            <div class="document-preview-content">${documentPreviewContent}</div>
+            <footer class="document-preview-footer">
+              <span>${escapeHtml(registrarDocumentPreview.strFirstName || '')} ${escapeHtml(registrarDocumentPreview.strLastName || '')} &bull; ${escapeHtml(registrarDocumentPreview.strStudentNo || '')}</span>
+              <span class="badge ${registrarDocumentPreview.strStatus === 'Approved' ? 'badge-success' : (registrarDocumentPreview.strStatus === 'Rejected' ? 'badge-danger' : 'badge-warning')}">${escapeHtml(registrarDocumentPreview.strStatus)}</span>
+              ${registrarDocumentPreview.previewUrl ? `<a href="${escapeHtml(registrarDocumentPreview.previewUrl)}" target="_blank" rel="noopener noreferrer">Open in new tab</a>` : ''}
+            </footer>
+          </section>
+        </div>
+      `
+      : '';
+
     return `
       <div class="portal-shell">
         <div class="portal-topbar">
@@ -3034,6 +3439,41 @@
 
           ${content}
         </div>
+        ${receiptPreview}
+        ${documentPreview}
+      </div>
+    `;
+  }
+
+  function renderSubmissionConfirmationModal() {
+    const modal = state.submissionConfirmationModal;
+    if (!modal) return '';
+    return `
+      <div class="modal-backdrop submission-modal-backdrop" role="presentation">
+        <section class="modal-box submission-modal-box" role="dialog" aria-modal="true" aria-labelledby="submission-modal-title" onclick="event.stopPropagation()">
+          <header class="submission-modal-header">
+            <img src="/assets/crest.png" alt="JOI Crest" class="submission-modal-crest" />
+            <div>
+              <h2 id="submission-modal-title">Thank you for choosing Jewel of Intellect!</h2>
+              <p>Online Admissions &bull; Application Submitted</p>
+            </div>
+          </header>
+          <div class="submission-modal-body">
+            <p class="submission-modal-message">
+              Your application has been successfully submitted and is currently being reviewed by our admissions team. We will notify you via email once your requirements have been verified and your application status is updated.
+            </p>
+            <div class="submission-modal-ref">
+              <span class="submission-modal-ref-label">Application Reference ID</span>
+              <code class="submission-modal-ref-code">${escapeHtml(modal.applicationReference || '')}</code>
+            </div>
+            ${modal.email ? `<p class="submission-modal-note">A confirmation and email verification link has been sent to <strong>${escapeHtml(modal.email)}</strong>. Please check your inbox and spam/junk folder.</p>` : ''}
+            ${modal.uploadErrors && modal.uploadErrors.length ? `<p class="submission-modal-warning">Some documents could not be uploaded automatically (${escapeHtml(modal.uploadErrors.join(' '))}). Sign in to Applicant Access to retry.</p>` : ''}
+          </div>
+          <footer class="submission-modal-footer">
+            <button type="button" class="btn btn-outline" onclick="window.JOIApp.closeSubmissionConfirmationModal('applicants-auth')">Applicant Login</button>
+            <button type="button" class="btn btn-primary" onclick="window.JOIApp.closeSubmissionConfirmationModal('landing')">Done</button>
+          </footer>
+        </section>
       </div>
     `;
   }
@@ -3045,25 +3485,27 @@
     Object.values(state.documentPreviewUrls).forEach((url) => URL.revokeObjectURL(url));
     state.documentPreviewUrls = {};
 
+    let html = '';
     if (state.view === 'landing') {
-      root.innerHTML = renderLandingView();
+      html = renderLandingView();
     } else if (state.view === 'applicants-auth') {
-      root.innerHTML = renderApplicantsAuthView();
+      html = renderApplicantsAuthView();
     } else if (state.view === 'students-auth') {
-      root.innerHTML = renderStudentsAuthView();
+      html = renderStudentsAuthView();
     } else if (state.view === 'faculty-auth') {
-      root.innerHTML = renderFacultyAuthView();
+      html = renderFacultyAuthView();
     } else if (state.view === 'applicant-intake') {
-      root.innerHTML = renderApplicantIntakeWizard();
+      html = renderApplicantIntakeWizard();
     } else if (state.view === 'application-status') {
-      root.innerHTML = renderApplicantStatus();
+      html = renderApplicantStatus();
     } else if (state.view === 'student-password-change') {
-      root.innerHTML = renderStudentPasswordChange();
+      html = renderStudentPasswordChange();
     } else if (state.view === 'student-portal') {
-      root.innerHTML = renderStudentPortal();
+      html = renderStudentPortal();
     } else if (state.view === 'staff-portal') {
-      root.innerHTML = renderStaffPortal();
+      html = renderStaffPortal();
     }
+    root.innerHTML = html + renderSubmissionConfirmationModal();
   }
 
   // =========================================================================
@@ -3107,8 +3549,13 @@
       state.currentUser = null;
       state.studentBundle = null;
       state.applicantStatus = null;
+      state.staffOverview = null;
+      state.financeReceiptPreviewPaymentId = null;
+      state.registrarDocumentPreview = null;
       state.registrarPage = null;
       state.registrarProfile = null;
+      state.lastVerificationEmailNotice = null;
+      state.verificationEmailResending = false;
       navigate('landing');
       showToast('You have been signed out safely.');
     },
@@ -3118,6 +3565,27 @@
         render();
       } catch (err) {
         showToast(err.message, 'error');
+      }
+    },
+    async resendVerificationEmail() {
+      if (state.verificationEmailResending) return;
+      state.verificationEmailResending = true;
+      render();
+      try {
+        const res = await apiFetch('/api/applicant/resend-verification', {
+          method: 'POST'
+        });
+        state.lastVerificationEmailNotice = null;
+        if (res.alreadyVerified) {
+          state.applicantStatus = await apiFetch('/api/applicant/status');
+        }
+        showToast(res.message || 'Verification email resent. Please check your inbox and spam folder.', 'success');
+      } catch (err) {
+        state.lastVerificationEmailNotice = err.message;
+        showToast(err.message, 'error');
+      } finally {
+        state.verificationEmailResending = false;
+        render();
       }
     },
     async completeStudentPasswordChange() {
@@ -3157,8 +3625,8 @@
       }
     },
     printRegistrationForm,
-    printSelectedRegistrationForm(formType) {
-      const studentId = document.getElementById('registration-print-student')?.value;
+    printSelectedRegistrationForm(formType, selectorId = 'registration-print-student') {
+      const studentId = document.getElementById(selectorId)?.value;
       if (!studentId) {
         showToast('Select a student before printing a registration form.', 'error');
         return;
@@ -3167,8 +3635,19 @@
     },
 
     // Wizard actions
-    setWizardStep(stepNum) {
-      state.intakeDraft.step = stepNum;
+    async setWizardStep(stepNum) {
+      const targetStep = Math.max(1, Math.min(5, Number(stepNum) || 1));
+      if (targetStep >= 5) {
+        const { valid } = await validateAllRequiredAdmissionDocuments();
+        if (!valid) {
+          state.intakeDraft.step = 4;
+          saveDraft();
+          render();
+          showToast('Please attach valid PDF, PNG, or JPG files for all three required admission documents before proceeding to Review & Confirm.', 'error');
+          return;
+        }
+      }
+      state.intakeDraft.step = targetStep;
       saveDraft();
       render();
     },
@@ -3181,19 +3660,86 @@
       saveDraft();
       if (key === 'confirmedReview' || key === 'courseId') render();
     },
+    async selectApplicationDocument(category, input) {
+      const file = input.files?.[0];
+      const nameElement = document.getElementById(input.dataset.filenameTarget);
+      const errorElement = input.dataset.errorTarget ? document.getElementById(input.dataset.errorTarget) : null;
+      const fieldContainer = input.closest('.form-field');
+      const summaryBanner = document.getElementById('application-docs-error-summary');
+      if (!file) return;
+      try {
+        await validateAdmissionDocument(category, file);
+        state.applicationDocuments[category] = file;
+        delete state.applicationDocumentErrors[category];
+        if (nameElement) {
+          nameElement.textContent = input.dataset.errorTarget ? `Attached: ${file.name}` : file.name;
+          nameElement.classList.add('is-attached');
+        }
+        if (errorElement) {
+          errorElement.textContent = '';
+          errorElement.hidden = true;
+        }
+        if (fieldContainer) fieldContainer.classList.remove('has-error');
+        input.setAttribute('aria-invalid', 'false');
+        if (summaryBanner && Object.keys(state.applicationDocumentErrors).length === 0) {
+          summaryBanner.hidden = true;
+        }
+      } catch (err) {
+        delete state.applicationDocuments[category];
+        state.applicationDocumentErrors[category] = err.message;
+        input.value = '';
+        if (nameElement) {
+          nameElement.textContent = 'No file selected';
+          nameElement.classList.remove('is-attached');
+        }
+        if (errorElement) {
+          errorElement.textContent = err.message;
+          errorElement.hidden = false;
+        }
+        if (fieldContainer) fieldContainer.classList.add('has-error');
+        input.setAttribute('aria-invalid', 'true');
+        showToast(err.message, 'error');
+      }
+    },
+    async uploadApplicantDocument(category) {
+      try {
+        const input = document.getElementById(`applicant-status-doc-file-${category}`);
+        const file = input?.files?.[0] || state.applicationDocuments[category];
+        const res = await submitAdmissionDocument(category, file);
+        delete state.applicationDocuments[category];
+        state.applicantStatus = await apiFetch('/api/applicant/status');
+        render();
+        showToast(res.message, 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    },
     async submitApplicantIntake() {
       try {
         const d = state.intakeDraft;
+        const docValidation = await validateAllRequiredAdmissionDocuments();
+        if (!docValidation.valid) {
+          render();
+          const missingLabels = ADMISSION_DOCUMENTS
+            .filter(({ category }) => docValidation.errors[category])
+            .map(({ label }) => label);
+          showToast(`Cannot submit application. Valid PDF, PNG, or JPG files are required for: ${missingLabels.join(', ')}.`, 'error');
+          return;
+        }
         if (!d.confirmedReview) {
           showToast('Please confirm that your application information is accurate.', 'error');
           return;
         }
+        const submittedEmail = d.personal?.email || '';
+        const { yearLevel: _omitYearLevel, ...cleanEducation } = d.education || {};
+        const payload = { ...d, education: cleanEducation };
         const res = await apiFetch('/api/applicant/apply', {
           method: 'POST',
-          body: JSON.stringify(d)
+          body: JSON.stringify(payload)
         });
         localStorage.removeItem(DRAFT_STORAGE_KEY);
         state.intakeDraft = JSON.parse(JSON.stringify(defaultDraft));
+        state.applicationDocumentErrors = {};
         state.currentUser = {
           token: res.token,
           refreshToken: res.refreshToken,
@@ -3204,13 +3750,36 @@
           studentNo: res.studentNo,
           applicationReference: res.applicationReference
         };
-        state.applicantStatus = await apiFetch('/api/applicant/status');
-        state.view = 'application-status';
+        state.applicantStatus = null;
+        state.lastVerificationEmailNotice = res.emailSent ? null : (res.emailError || null);
+        const uploadErrors = [];
+        for (const { category, label } of ADMISSION_DOCUMENTS) {
+          const file = state.applicationDocuments[category];
+          if (!file) continue;
+          try {
+            await submitAdmissionDocument(category, file);
+            delete state.applicationDocuments[category];
+          } catch (err) {
+            uploadErrors.push(`${label}: ${err.message}`);
+          }
+        }
+        state.submissionConfirmationModal = {
+          applicationReference: res.applicationReference,
+          email: submittedEmail,
+          emailSent: Boolean(res.emailSent),
+          uploadErrors
+        };
         render();
-        showToast(`Application ${res.applicationReference} submitted.`, 'success');
       } catch (err) {
         showToast(err.message, 'error');
       }
+    },
+    closeSubmissionConfirmationModal(targetView = 'landing') {
+      state.submissionConfirmationModal = null;
+      state.currentUser = null;
+      state.applicantStatus = null;
+      state.lastVerificationEmailNotice = null;
+      navigate(targetView);
     },
 
     // Student Portal actions
@@ -3340,19 +3909,7 @@
       try {
         const input = document.getElementById(`stu-doc-file-${category}`);
         const file = input?.files?.[0];
-        if (!file) throw new Error('Choose a PDF file to upload.');
-        if (file.size > 10 * 1024 * 1024) throw new Error('Admission PDFs must be 10 MB or smaller.');
-        if (file.type && file.type !== 'application/pdf') throw new Error('Choose a PDF document.');
-        const signature = await file.slice(0, 5).text();
-        if (signature !== '%PDF-') throw new Error('The selected file does not contain a valid PDF signature.');
-        const res = await apiFetch(`/api/student/documents/${encodeURIComponent(category)}`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/pdf',
-            'X-File-Name': encodeURIComponent(file.name)
-          },
-          body: file
-        });
+        const res = await submitAdmissionDocument(category, file);
         state.studentBundle = res.bundle;
         render();
         showToast(res.message, 'success');
@@ -3363,19 +3920,11 @@
     async previewStudentDocument(category, input) {
       const file = input.files?.[0];
       if (!file) return;
-      if ((file.type && file.type !== 'application/pdf') || !file.name.toLowerCase().endsWith('.pdf')) {
+      try {
+        await validateAdmissionDocument(category, file);
+      } catch (err) {
         input.value = '';
-        showToast('Choose a PDF file with a .pdf extension.', 'error');
-        return;
-      }
-      if (!file.size || file.size > 10 * 1024 * 1024) {
-        input.value = '';
-        showToast('Admission PDFs must be between 1 byte and 10 MB.', 'error');
-        return;
-      }
-      if (await file.slice(0, 5).text() !== '%PDF-') {
-        input.value = '';
-        showToast('The selected file does not contain a valid PDF signature.', 'error');
+        showToast(err.message, 'error');
         return;
       }
       const preview = document.getElementById(`stu-doc-preview-${category}`);
@@ -3411,6 +3960,8 @@
     async setStaffTab(tabId) {
       const allowed = ROLE_TABS[state.currentUser?.role] || [];
       if (!allowed.some((t) => t.id === tabId)) return;
+      if (tabId !== 'finance-payments') state.financeReceiptPreviewPaymentId = null;
+      state.registrarDocumentPreview = null;
       state.staffTab = tabId;
       const lifecycleTab = REGISTRAR_LIFECYCLE_TABS.find((tab) => tab.id === tabId);
       state.registrarProfile = null;
@@ -3492,6 +4043,68 @@
       state.masterListSectionFilter = val;
       render();
     },
+    openFinanceReceipt(paymentId) {
+      const payment = state.staffOverview?.payments.find(
+        (item) => Number(item.lngPaymentID) === Number(paymentId)
+      );
+      if (!payment?.strReceiptUrl) {
+        showToast('No uploaded receipt image is available for this payment.', 'error');
+        return;
+      }
+      state.financeReceiptPreviewPaymentId = Number(paymentId);
+      render();
+    },
+    closeFinanceReceipt() {
+      state.financeReceiptPreviewPaymentId = null;
+      render();
+    },
+    async openRegistrarDocument(docId) {
+      const document = [
+        ...(state.staffOverview?.documents || []),
+        ...(state.registrarProfile?.bundle?.documents || [])
+      ].find((item) => Number(item.lngDocID) === Number(docId));
+      if (!document?.strStoragePath) {
+        showToast('This document has no uploaded file to preview.', 'error');
+        return;
+      }
+
+      const preview = {
+        lngDocID: Number(document.lngDocID),
+        strDocType: document.strDocType,
+        strFileName: document.strFileName,
+        strMimeType: document.strMimeType,
+        dteUploaded: document.dteUploaded,
+        strStatus: document.strStatus,
+        strStudentNo: document.strStudentNo,
+        strFirstName: document.strFirstName,
+        strLastName: document.strLastName,
+        previewUrl: null,
+        previewError: null
+      };
+      state.registrarDocumentPreview = preview;
+      render();
+
+      try {
+        const response = await apiFetch(`/api/registrar/document-preview?docId=${encodeURIComponent(docId)}`);
+        if (state.registrarDocumentPreview?.lngDocID !== preview.lngDocID) return;
+        if (!response.url) throw new Error('A secure document preview URL was not returned.');
+        state.registrarDocumentPreview = {
+          ...preview,
+          strMimeType: response.mimeType || preview.strMimeType,
+          previewUrl: response.url
+        };
+        render();
+      } catch (err) {
+        if (state.registrarDocumentPreview?.lngDocID !== preview.lngDocID) return;
+        state.registrarDocumentPreview = { ...preview, previewError: err.message };
+        render();
+        showToast(err.message, 'error');
+      }
+    },
+    closeRegistrarDocument() {
+      state.registrarDocumentPreview = null;
+      render();
+    },
     selectAdminTable(tName) {
       state.adminSelectedTable = tName;
       render();
@@ -3504,6 +4117,9 @@
           method: 'POST',
           body: JSON.stringify({ docId, status, remarks })
         });
+        if (state.registrarDocumentPreview?.lngDocID === Number(docId)) {
+          state.registrarDocumentPreview = null;
+        }
         await refreshStaffPortal();
         if (studentId) {
           state.registrarProfile = await apiFetch(`/api/registrar/student-profile?studentId=${encodeURIComponent(studentId)}`);
@@ -3533,9 +4149,24 @@
       try {
         const sel = document.getElementById(`reg-stu-status-${studentId}`);
         const enrollmentStatus = sel ? sel.value : '';
+        const registrationStatus = document.getElementById(`reg-stu-type-${studentId}`)?.value || '';
+        const gender = document.getElementById(`reg-stu-gender-${studentId}`)?.value || '';
         const res = await apiFetch('/api/registrar/student-status', {
           method: 'POST',
-          body: JSON.stringify({ studentId, enrollmentStatus })
+          body: JSON.stringify({ studentId, enrollmentStatus, registrationStatus, gender })
+        });
+        await refreshStaffPortal();
+        showToast(res.message, 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    },
+    async registrarSaveRegistrationSettings() {
+      try {
+        const registrationValidityDays = Number(document.getElementById('reg-pre-reg-days')?.value);
+        const res = await apiFetch('/api/registrar/registration-settings', {
+          method: 'POST',
+          body: JSON.stringify({ registrationValidityDays })
         });
         await refreshStaffPortal();
         showToast(res.message, 'success');
@@ -3561,6 +4192,12 @@
           subjectTitle: document.getElementById('sec-subj-title').value,
           sectionName: document.getElementById('sec-name').value,
           units: Number(document.getElementById('sec-units').value),
+          lectureUnits: document.getElementById('sec-lec-units').value === ''
+            ? null
+            : Number(document.getElementById('sec-lec-units').value),
+          labUnits: document.getElementById('sec-lab-units').value === ''
+            ? null
+            : Number(document.getElementById('sec-lab-units').value),
           schedule: document.getElementById('sec-schedule').value,
           room: document.getElementById('sec-room').value,
           prerequisiteCode: document.getElementById('sec-prereq').value,
@@ -3651,27 +4288,6 @@
         showToast(err.message, 'error');
       }
     },
-    async financeLogPromissoryNote() {
-      try {
-        const studentId = document.getElementById('pn-student-id').value;
-        const coveredAmount = document.getElementById('pn-amount').value;
-        const deferredDueDate = document.getElementById('pn-due-date').value;
-        const agreementTerms = document.getElementById('pn-terms').value;
-        const res = await apiFetch('/api/finance/promissory-note', {
-          method: 'POST',
-          body: JSON.stringify({
-            studentId,
-            coveredAmount,
-            deferredDueDate,
-            agreementTerms
-          })
-        });
-        await refreshStaffPortal();
-        showToast(res.message, 'success');
-      } catch (err) {
-        showToast(err.message, 'error');
-      }
-    },
     async facultySaveGrade(loadId, action = 'draft') {
       try {
         const sel = document.getElementById(`grade-sel-${loadId}`);
@@ -3749,9 +4365,16 @@
         const defaultPerUnitFee = document.getElementById('cfg-unit-fee').value;
         const defaultMiscFee = document.getElementById('cfg-misc-fee').value;
         const applicationsOpen = document.getElementById('cfg-apps-open').value;
+        const registrationValidityDays = Number(document.getElementById('cfg-pre-reg-days').value);
         const res = await apiFetch('/api/admin/system-config', {
           method: 'POST',
-          body: JSON.stringify({ activeSemester, defaultPerUnitFee, defaultMiscFee, applicationsOpen })
+          body: JSON.stringify({
+            activeSemester,
+            defaultPerUnitFee,
+            defaultMiscFee,
+            applicationsOpen,
+            registrationValidityDays
+          })
         });
         await refreshStaffPortal();
         showToast(res.message, 'success');
@@ -3840,6 +4463,17 @@
   document.addEventListener('DOMContentLoaded', () => {
     render();
     loadPublicBootstrap();
+    window.setInterval(refreshStudentPaymentSummary, 5000);
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    if (state.registrarDocumentPreview !== null) {
+      state.registrarDocumentPreview = null;
+      render();
+    } else if (state.financeReceiptPreviewPaymentId !== null) {
+      state.financeReceiptPreviewPaymentId = null;
+      render();
+    }
   });
 })();
 

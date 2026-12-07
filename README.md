@@ -8,9 +8,12 @@ The SQLite database is only used by the one-time migration script below.
 1. In the Supabase SQL Editor, run [`J.O.I/supabase_schema.sql`](./J.O.I/supabase_schema.sql).
    For an existing database, run [`J.O.I/migration-role-overhaul.sql`](./J.O.I/migration-role-overhaul.sql),
    [`J.O.I/migration-college-workflows.sql`](./J.O.I/migration-college-workflows.sql), and
-   [`J.O.I/migration-admissions-lifecycle.sql`](./J.O.I/migration-admissions-lifecycle.sql), in that order.
-   The last migration is also required after the canonical schema on a new project; it adds lifecycle RPCs,
+   [`J.O.I/migration-admissions-lifecycle.sql`](./J.O.I/migration-admissions-lifecycle.sql), then
+   [`J.O.I/migration-registration-forms.sql`](./J.O.I/migration-registration-forms.sql), in that order.
+   The admissions lifecycle migration is also required after the canonical schema on a new project; it adds lifecycle RPCs,
    migrates legacy filename-only document rows to "Not Submitted", and configures the private PDF bucket.
+   Run the registration forms migration after the canonical schema as well to add the student, schedule,
+   and Registrar settings fields used by the printable forms.
 2. Copy `J.O.I/.env.example` to `J.O.I/.env` and set `SUPABASE_SERVICE_ROLE_KEY`
    to the project's server-only secret. Never use that secret in browser code
    or commit `.env`. Configure `RESEND_API_KEY` and a verified `EMAIL_FROM` for

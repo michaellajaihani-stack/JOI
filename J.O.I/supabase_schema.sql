@@ -52,12 +52,14 @@ CREATE TABLE IF NOT EXISTS public."tblStudentInformation" (
   "strAltTelephone" text DEFAULT '',
   "hypE-mailAddress" text DEFAULT '',
   "dtmDOB" date DEFAULT DATE '2005-05-15',
+  "strGender" text,
   "dtmEnrolled" timestamptz NOT NULL DEFAULT now(),
   "dtmLastChanged" timestamptz NOT NULL DEFAULT now(),
   "strUpdatedBy" text DEFAULT 'SYSTEM',
   "strStudentType" text DEFAULT 'Returning',
   "strApplicantClassification" text,
   "intYearLevel" integer DEFAULT 1,
+  "strRegistrationStatus" text CHECK ("strRegistrationStatus" IS NULL OR "strRegistrationStatus" IN ('Regular', 'Irregular')),
   "strSemester" text DEFAULT '1st Semester AY 2026-2027',
   "strApplicationStatus" text DEFAULT 'Approved',
   "strEnrollmentStatus" text DEFAULT 'Pre-Registered',
@@ -143,6 +145,8 @@ CREATE TABLE IF NOT EXISTS public."tblSubjectSections" (
   "strSubjectCode" text NOT NULL,
   "strSubjectTitle" text NOT NULL,
   "intUnits" integer NOT NULL DEFAULT 3 CHECK ("intUnits" > 0),
+  "intLectureUnits" integer CHECK ("intLectureUnits" IS NULL OR "intLectureUnits" >= 0),
+  "intLabUnits" integer CHECK ("intLabUnits" IS NULL OR "intLabUnits" >= 0),
   "strSectionName" text NOT NULL,
   "strSchedule" text NOT NULL,
   "strRoom" text NOT NULL,
@@ -234,7 +238,9 @@ CREATE TABLE IF NOT EXISTS public."tblAdmissions" (
   "dtmSubmitted" timestamptz NOT NULL DEFAULT now(),
   "dtmReviewed" timestamptz,
   "dtmTransitionCompleted" timestamptz,
-  "authTransitionUserID" uuid
+  "authTransitionUserID" uuid,
+  email_verified boolean NOT NULL DEFAULT false,
+  email_verified_at timestamptz
 );
 
 CREATE TABLE IF NOT EXISTS public."tblStudentLifecycleHistory" (
@@ -325,6 +331,7 @@ CREATE TABLE IF NOT EXISTS public."tblSystemConfig" (
   "strActiveSemester" text NOT NULL DEFAULT '1st Semester AY 2026-2027',
   "curDefaultPerUnitFee" numeric(12,2) NOT NULL DEFAULT 1850.00,
   "curDefaultMiscFee" numeric(12,2) NOT NULL DEFAULT 6850.00,
+  "intPreRegistrationValidityDays" integer NOT NULL DEFAULT 7 CHECK ("intPreRegistrationValidityDays" > 0),
   "ysnApplicationsOpen" integer NOT NULL DEFAULT 1 CHECK ("ysnApplicationsOpen" IN (0, 1)),
   "strUpdatedBy" text DEFAULT 'SYSTEM',
   "dtmUpdated" timestamptz NOT NULL DEFAULT now()

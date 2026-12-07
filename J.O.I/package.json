@@ -6,10 +6,12 @@
   "scripts": {
     "start": "node server.js",
     "migrate:sqlite": "node migrate-sqlite-to-supabase.js",
-    "seed:staff": "node seed-staff-samples.js"
+    "seed:staff": "node seed-staff-samples.js",
+    "seed:students": "node seed-synthetic-students.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",
-    "dotenv": "^18.0.10"
+    "dotenv": "^18.0.10",
+    "nodemailer": "^10.6.4"
   }
 }
