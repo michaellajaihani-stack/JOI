@@ -4963,6 +4963,7 @@
         }
         distinctTermsByYear.get(entry.meta.yearLabel).push(entry.term);
       }
+      const activeTermFilter = state.studentGradesTermFilter || 'ALL';
       const termSelectOptionsHtml = [...distinctTermsByYear.entries()].map(([yearLabel, terms]) => `
         <optgroup label="${escapeHtml(yearLabel)}">
           ${terms.map((term) => `
@@ -4970,7 +4971,6 @@
           `).join('')}
         </optgroup>
       `).join('');
-      const activeTermFilter = state.studentGradesTermFilter || 'ALL';
       const filteredGrades = activeTermFilter === 'ALL'
         ? allEnrolled
         : allEnrolled.filter((s) => s.termLabel === activeTermFilter);
