@@ -5813,7 +5813,6 @@
                   <option value="Finance / QR Payment">Finance / QR Payment</option>
                   <option value="Dean / Academic Advising">Dean / Academic Advising</option>
                   <option value="Admissions / Documents">Admissions / Documents</option>
-                  <option value="Technical Support">Technical Support</option>
                 </select>
               </div>
               <div class="form-field">

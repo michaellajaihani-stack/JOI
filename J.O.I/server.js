@@ -3673,11 +3673,21 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/student/inquiry' && req.method === 'POST') {
       const { studentId, category, message } = await parseBody(req);
       if (!studentId || !message) throw new HttpError(400, 'Please enter your inquiry or concern message.');
+      const allowedInquiryOffices = new Set([
+        'Registrar / Subject Loading',
+        'Finance / QR Payment',
+        'Dean / Academic Advising',
+        'Admissions / Documents'
+      ]);
+      const normalizedCategory = String(category || '').trim();
+      if (!allowedInquiryOffices.has(normalizedCategory)) {
+        throw new HttpError(400, 'Please select a valid university office for your inquiry.');
+      }
       await requireActiveStudent(req, studentId);
       await addContact(
         Number(studentId),
         'Student Portal Inquiry & Support',
-        `[${category || 'General Inquiry'}] ${message}`
+        `[${normalizedCategory}] ${message}`
       );
       return sendJson(res, 201, {
         message: 'Your inquiry has been logged and routed to the appropriate office.',
