@@ -7516,15 +7516,24 @@
                   <span class="submission-account-ref-hint">(Also accepted for Login &bull; editable after email verification)</span>
                 </span>
               </div>
-              ${modal.temporaryPassword ? `
-                <div class="submission-account-ref-row">
-                  <span class="submission-account-ref-label">Temporary Password:</span>
-                  <span class="submission-account-ref-val">
-                    <code class="submission-modal-ref-code" style="background:#fef3c7;color:#92400e;">${escapeHtml(modal.temporaryPassword)}</code>
-                    <span class="submission-account-ref-hint">(Save this now &bull; you can change it once your email is verified)</span>
-                  </span>
-                </div>
-              ` : ''}
+              <div class="submission-account-ref-row">
+                <span class="submission-account-ref-label">Generated Password:</span>
+                <span class="submission-account-ref-val">
+                  <code class="submission-modal-ref-code" style="background:#fef3c7;color:#92400e;border:1px solid #f59e0b;font-size:15px;">${escapeHtml(modal.temporaryPassword || '—')}</code>
+                  ${modal.temporaryPassword ? `
+                    <button type="button" class="btn btn-outline btn-sm" style="padding:2px 8px;font-size:11.5px;" onclick="window.JOIApp.copyGeneratedCredentials('password')">Copy Password</button>
+                  ` : ''}
+                </span>
+              </div>
+              <div style="background:#fffbeb;border:1px solid #f59e0b;border-radius:8px;padding:10px 12px;font-size:12.5px;color:#92400e;line-height:1.5;">
+                <strong>IMPORTANT — Please Save Your Generated Password Now:</strong>
+                Write down or copy your <strong>Assigned Student ID</strong>, <strong>Generated Username</strong>, and <strong>Generated Password</strong> before closing this pop-up. You must save this password to log in (it will not be shown here again). Once your email is verified, you can change both your username and password in your account.
+                ${modal.temporaryPassword ? `
+                  <div style="margin-top:8px;">
+                    <button type="button" class="btn btn-outline btn-sm" style="font-size:12px;" onclick="window.JOIApp.copyGeneratedCredentials('all')">Copy All Credentials</button>
+                  </div>
+                ` : ''}
+              </div>
               <div class="submission-account-ref-row">
                 <span class="submission-account-ref-label">Verification Email Sent To:</span>
                 <span class="submission-account-ref-val">
@@ -8017,6 +8026,26 @@
         state.authInput.password = '';
       }
       navigate(targetView);
+    },
+    async copyGeneratedCredentials(mode = 'all') {
+      const modal = state.submissionConfirmationModal;
+      if (!modal) return;
+      const text = mode === 'password'
+        ? String(modal.temporaryPassword || '')
+        : [
+            `Jewel of Intellect Academy — Applicant Login Credentials`,
+            `Assigned Student ID: ${modal.studentNo || ''}`,
+            `Generated Username: ${modal.username || ''}`,
+            `Generated Password: ${modal.temporaryPassword || ''}`,
+            `Email: ${modal.email || ''}`
+          ].join('\n');
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast(mode === 'password' ? 'Generated password copied to clipboard!' : 'All login credentials copied to clipboard!', 'success');
+      } catch (_) {
+        showToast('Please select and copy your credentials manually.', 'info');
+      }
     },
 
     // Student Portal actions
