@@ -181,6 +181,7 @@
       programCode: 'ALL',
       search: ''
     },
+    deanFacultySubjectsModalEmpId: null,
     deanGradesFilter: {
       subjectCode: 'ALL',
       sectionId: 'ALL',
@@ -3014,19 +3015,15 @@
     const rowsHtml = enrichedFaculty.map((f, idx) => {
       const loadCount = f.uniqueFiltered.length;
       const loadBadgeClass = loadCount > 0 ? 'badge-navy' : 'badge-warning';
-      const pillsHtml = loadCount > 0
-        ? `<div class="df-subject-pills">${f.uniqueFiltered.map((sec) => `
-            <button
-              type="button"
-              class="df-subject-pill"
-              title="Open Master Class List for ${escapeHtml(sec.strSubjectCode)} (${escapeHtml(sec.strSectionName)})"
-              onclick="window.JOIApp.openMasterClassList(${sec.lngSectionID})"
-            >
-              <span class="df-pill-code">${escapeHtml(sec.strSubjectCode)}</span>
-              <span class="df-pill-sec">(${escapeHtml(sec.strSectionName)})</span>
-            </button>
-          `).join('')}</div>`
-        : '<span class="text-muted" style="font-style:italic;color:#64748b;">No subjects assigned</span>';
+      const subjectsActionHtml = loadCount > 0
+        ? `<button
+            type="button"
+            class="btn btn-primary btn-sm df-view-subjects-btn"
+            onclick="window.JOIApp.openDeanFacultySubjectsModal(${f.lngEmpID})"
+          >
+            View Assigned Subjects (${loadCount})
+          </button>`
+        : '<span class="df-no-subjects-muted">No Assigned Subjects</span>';
 
       return `
         <tr>
@@ -3037,7 +3034,7 @@
           <td class="df-col-load">
             <span class="badge ${loadBadgeClass}">${loadCount} ${loadCount === 1 ? 'Class' : 'Classes'}</span>
           </td>
-          <td class="df-col-subjects">${pillsHtml}</td>
+          <td class="df-col-subjects">${subjectsActionHtml}</td>
         </tr>
       `;
     }).join('');
@@ -7570,6 +7567,93 @@
     `;
   }
 
+  function renderDeanFacultySubjectsModal() {
+    const empId = state.deanFacultySubjectsModalEmpId;
+    if (!empId || !state.staffOverview) return '';
+    const ov = state.staffOverview;
+    const faculty = (ov.facultyList || []).find((f) => Number(f.lngEmpID) === Number(empId));
+    if (!faculty) return '';
+
+    const df = state.deanFacultyFilter || { programCode: 'ALL' };
+    const allSections = (ov.sections || []).filter((sec) => Number(sec.lngFacultyEmpID) === Number(empId));
+    const seen = new Map();
+    for (const sec of allSections) {
+      const key = `${String(sec.strSubjectCode || '').trim().toUpperCase()}||${String(sec.strSectionName || '').trim().toUpperCase()}`;
+      if (!seen.has(key)) seen.set(key, sec);
+    }
+    let assigned = [...seen.values()];
+    if (df.programCode && df.programCode !== 'ALL') {
+      assigned = assigned.filter((sec) => String(sec.strCourseCode || '') === String(df.programCode));
+    }
+    assigned.sort((a, b) => {
+      const codeCmp = String(a.strSubjectCode || '').localeCompare(String(b.strSubjectCode || ''), 'en', { sensitivity: 'base', numeric: true });
+      if (codeCmp !== 0) return codeCmp;
+      return String(a.strSectionName || '').localeCompare(String(b.strSectionName || ''), 'en', { sensitivity: 'base', numeric: true });
+    });
+
+    const totalClasses = assigned.length;
+    const totalUnits = assigned.reduce((sum, sec) => sum + (Number(sec.intUnits) || 0), 0);
+    const collegeName = ov.college?.strCollegeName || faculty.strDepartment || 'College';
+
+    return `
+      <div class="modal-backdrop df-modal-backdrop" role="presentation" onclick="window.JOIApp.closeDeanFacultySubjectsModal()">
+        <section class="modal-box df-modal-box" role="dialog" aria-modal="true" aria-labelledby="df-modal-title" onclick="event.stopPropagation()">
+          <header class="df-modal-header">
+            <div class="df-modal-title-wrap">
+              <h2 id="df-modal-title">Assigned Subjects &mdash; ${escapeHtml(faculty.strEmpName || '')} (${escapeHtml(faculty.strEmpCode || '—')})</h2>
+              <p class="df-modal-subtitle">
+                ${escapeHtml(collegeName)} &bull; ${totalClasses} ${totalClasses === 1 ? 'Class' : 'Classes'} &bull; ${totalUnits} ${totalUnits === 1 ? 'Unit' : 'Units'}
+              </p>
+            </div>
+            <button type="button" class="df-modal-close" aria-label="Close Assigned Subjects modal" onclick="window.JOIApp.closeDeanFacultySubjectsModal()">&#10005;</button>
+          </header>
+
+          <div class="df-modal-body">
+            <div class="data-table-wrap">
+              <table class="mcl-table df-modal-table">
+                <thead>
+                  <tr>
+                    <th class="mcl-col-num">#</th>
+                    <th>Subject Code</th>
+                    <th>Subject Description</th>
+                    <th>Section</th>
+                    <th class="df-modal-col-units">Units</th>
+                    <th>Schedule</th>
+                    <th>Assigned Room</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${assigned.map((sec, idx) => `
+                    <tr>
+                      <td class="mcl-col-num">${idx + 1}</td>
+                      <td class="df-modal-col-code"><strong>${escapeHtml(sec.strSubjectCode || '—')}</strong></td>
+                      <td>${escapeHtml(sec.strSubjectTitle || '—')}</td>
+                      <td class="df-modal-col-sec">
+                        <span class="badge badge-navy">${escapeHtml(sec.strSectionName || '—')}</span>
+                      </td>
+                      <td class="df-modal-col-units">${escapeHtml(sec.intUnits ?? 0)}</td>
+                      <td class="df-modal-col-sched">${escapeHtml(sec.strSchedule || 'TBA')}</td>
+                      <td class="df-modal-col-room">${escapeHtml(sec.strRoom || 'TBA')}</td>
+                    </tr>
+                  `).join('') || '<tr><td colspan="7" style="text-align:center;color:#64748b;font-style:italic;padding:20px;">No subjects currently assigned to this professor.</td></tr>'}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <footer class="df-modal-footer">
+            <div class="df-modal-summary">
+              <span><strong>Total Assigned Classes:</strong> ${totalClasses}</span>
+              <span class="df-modal-summary-sep">&bull;</span>
+              <span><strong>Total Credit Units:</strong> ${totalUnits}</span>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" onclick="window.JOIApp.closeDeanFacultySubjectsModal()">Close</button>
+          </footer>
+        </section>
+      </div>
+    `;
+  }
+
   function render() {
     const root = document.getElementById('app-root');
     if (!root) return;
@@ -7599,7 +7683,7 @@
     } else if (state.view === 'staff-portal') {
       html = renderStaffPortal();
     }
-    root.innerHTML = html + renderForgotPasswordModal() + renderSubmissionConfirmationModal();
+    root.innerHTML = html + renderForgotPasswordModal() + renderSubmissionConfirmationModal() + renderDeanFacultySubjectsModal();
   }
 
   // =========================================================================
@@ -8959,6 +9043,14 @@
       state.deanFacultyFilter = { programCode: 'ALL', search: '' };
       render();
     },
+    openDeanFacultySubjectsModal(empId) {
+      state.deanFacultySubjectsModalEmpId = Number(empId) || null;
+      render();
+    },
+    closeDeanFacultySubjectsModal() {
+      state.deanFacultySubjectsModalEmpId = null;
+      render();
+    },
     setDeanWorkloadsFilter(key, value) {
       if (!Object.hasOwn(state.deanWorkloadsFilter, key)) return;
       state.deanWorkloadsFilter[key] = value;
@@ -9231,6 +9323,9 @@
     if (event.key !== 'Escape') return;
     if (state.forgotPasswordModal && state.forgotPasswordModal.open) {
       closeForgotPassword();
+    } else if (state.deanFacultySubjectsModalEmpId !== null) {
+      state.deanFacultySubjectsModalEmpId = null;
+      render();
     } else if (state.registrarDocumentPreview !== null) {
       state.registrarDocumentPreview = null;
       render();

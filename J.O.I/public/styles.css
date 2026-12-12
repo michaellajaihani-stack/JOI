@@ -2199,7 +2199,145 @@ body {
 }
 
 .df-col-subjects {
-  min-width: 300px;
+  width: 215px;
+  white-space: nowrap;
+}
+
+.df-table tbody td {
+  vertical-align: middle;
+}
+
+.df-view-subjects-btn {
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.df-no-subjects-muted {
+  display: inline-block;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 600;
+  font-style: italic;
+}
+
+.df-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(5, 25, 56, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.df-modal-box {
+  width: 100%;
+  max-width: 960px;
+  max-height: 86vh;
+  background: #ffffff;
+  border-radius: 14px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 24px 56px rgba(5, 25, 56, 0.35);
+  border: 1px solid #cbd5e1;
+}
+
+.df-modal-header {
+  background: linear-gradient(135deg, #051938 0%, #0f3161 100%);
+  color: #ffffff;
+  padding: 18px 22px;
+  border-bottom: 3px solid var(--joi-gold);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.df-modal-title-wrap h2 {
+  margin: 0 0 4px;
+  font-family: var(--font-serif);
+  font-size: 19px;
+  line-height: 1.3;
+  color: #ffffff;
+}
+
+.df-modal-subtitle {
+  margin: 0;
+  font-size: 13px;
+  color: #cbd5e1;
+}
+
+.df-modal-close {
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  color: #ffffff;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.15s ease;
+}
+
+.df-modal-close:hover {
+  background: rgba(255, 255, 255, 0.26);
+}
+
+.df-modal-body {
+  padding: 18px 22px;
+  overflow-y: auto;
+  flex: 1 1 auto;
+}
+
+.df-modal-table {
+  font-size: 13px;
+}
+
+.df-modal-col-code,
+.df-modal-col-sec,
+.df-modal-col-sched,
+.df-modal-col-room {
+  white-space: nowrap;
+}
+
+.df-modal-col-units {
+  text-align: center;
+  width: 64px;
+  white-space: nowrap;
+}
+
+.df-modal-footer {
+  padding: 14px 22px;
+  background: #f8fafc;
+  border-top: 1px solid var(--joi-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.df-modal-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  color: #1e293b;
+}
+
+.df-modal-summary-sep {
+  color: #94a3b8;
 }
 
 .df-subject-pills {
