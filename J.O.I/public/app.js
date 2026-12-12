@@ -3848,6 +3848,21 @@
     `;
   }
 
+  function renderPasswordEyeIcon(visible) {
+    if (visible) {
+      return `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M17.94 17.94A10.94 10.94 0 0 1 12 20c-7 0-11-8-11-8a21.77 21.77 0 0 1 5.06-5.94"/>
+        <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a21.8 21.8 0 0 1-2.16 3.19"/>
+        <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/>
+        <line x1="1" y1="1" x2="23" y2="23"/>
+      </svg>`;
+    }
+    return `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+      <circle cx="12" cy="12" r="3"/>
+    </svg>`;
+  }
+
   function renderEyeSvg(isOpen) {
     if (isOpen) {
       return `<svg width="20" height="14" viewBox="0 0 24 16" fill="none" stroke="#111" stroke-width="1.8">
@@ -5848,11 +5863,21 @@
             <div class="stu-security-grid">
               <div class="form-field">
                 <label for="student-new-password">New Password</label>
-                <input id="student-new-password" type="password" minlength="12" autocomplete="new-password" placeholder="Minimum 12 characters" />
+                <div class="pw-toggle-wrap">
+                  <input id="student-new-password" type="password" minlength="12" autocomplete="new-password" placeholder="Minimum 12 characters" />
+                  <button type="button" class="pw-toggle-btn" aria-label="Toggle password visibility" aria-pressed="false" title="Show / Hide Password" onclick="window.JOIApp.toggleFieldPassword('student-new-password', this)">
+                    ${renderPasswordEyeIcon(false)}
+                  </button>
+                </div>
               </div>
               <div class="form-field">
                 <label for="student-confirm-password">Confirm New Password</label>
-                <input id="student-confirm-password" type="password" minlength="12" autocomplete="new-password" placeholder="Re-enter new password" />
+                <div class="pw-toggle-wrap">
+                  <input id="student-confirm-password" type="password" minlength="12" autocomplete="new-password" placeholder="Re-enter new password" />
+                  <button type="button" class="pw-toggle-btn" aria-label="Toggle password visibility" aria-pressed="false" title="Show / Hide Password" onclick="window.JOIApp.toggleFieldPassword('student-confirm-password', this)">
+                    ${renderPasswordEyeIcon(false)}
+                  </button>
+                </div>
               </div>
               <div class="form-field rs-submit-cell">
                 <button type="button" class="btn btn-primary rs-submit-btn" onclick="window.JOIApp.changeStudentPassword()">Update Password</button>
@@ -8076,6 +8101,16 @@
         showToast(response.message, 'success');
       } catch (err) {
         showToast(err.message, 'error');
+      }
+    },
+    toggleFieldPassword(inputId, btnEl) {
+      const input = document.getElementById(inputId);
+      if (!input) return;
+      const showing = input.type === 'text';
+      input.type = showing ? 'password' : 'text';
+      if (btnEl) {
+        btnEl.setAttribute('aria-pressed', String(!showing));
+        btnEl.innerHTML = renderPasswordEyeIcon(!showing);
       }
     },
     async changeStudentPassword() {
