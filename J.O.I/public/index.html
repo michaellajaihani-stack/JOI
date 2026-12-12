@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Jewel of Intellect Academy — Online Enrollment Portal</title>
-  <link rel="stylesheet" href="styles.css?v=73" />
+  <link rel="stylesheet" href="styles.css?v=74" />
 </head>
 <body>
   <!-- TOP INSTITUTIONAL BANNER (HONOR * SERVICE * PATRIOTISM) -->
@@ -54,27 +54,40 @@
   <script>
     document.addEventListener('input', function (e) {
       if (e.target.classList.contains('tel-only')) {
-        e.target.value = e.target.value.replace(/\D/g, '');
-        if (window.JOIApp) {
+        const maxLen = Number(e.target.getAttribute('maxlength')) || 11;
+        e.target.value = e.target.value.replace(/\D/g, '').slice(0, maxLen);
+        if (window.JOIApp && e.target.dataset.section && e.target.dataset.key) {
+          window.JOIApp.updateDraft(e.target.dataset.section, e.target.dataset.key, e.target.value);
+        }
+      }
+      if (e.target.classList.contains('postal-only')) {
+        e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4);
+        if (window.JOIApp && e.target.dataset.section && e.target.dataset.key) {
           window.JOIApp.updateDraft(e.target.dataset.section, e.target.dataset.key, e.target.value);
         }
       }
       if (e.target.classList.contains('lrn-only')) {
-        e.target.value = e.target.value.replace(/\D/g, '');
-        if (window.JOIApp) {
+        e.target.value = e.target.value.replace(/\D/g, '').slice(0, 12);
+        if (window.JOIApp && e.target.dataset.section && e.target.dataset.key) {
           window.JOIApp.updateDraft(e.target.dataset.section, e.target.dataset.key, e.target.value);
         }
       }
       if (e.target.classList.contains('name-only')) {
-        e.target.value = e.target.value.replace(/[^a-zA-ZÀ-ÿ\s-]/g, '');
-        if (window.JOIApp) {
+        e.target.value = e.target.value.replace(/[^A-Za-zÑñ\s'.-]/g, '');
+        if (window.JOIApp && e.target.dataset.section && e.target.dataset.key) {
+          window.JOIApp.updateDraft(e.target.dataset.section, e.target.dataset.key, e.target.value);
+        }
+      }
+      if (e.target.classList.contains('address-only')) {
+        e.target.value = e.target.value.replace(/[^A-Za-zÑñ0-9\s.,#/-]/g, '');
+        if (window.JOIApp && e.target.dataset.section && e.target.dataset.key) {
           window.JOIApp.updateDraft(e.target.dataset.section, e.target.dataset.key, e.target.value);
         }
       }
     });
   </script>
 
-  <script src="app.js?v=73"></script>
+  <script src="app.js?v=74"></script>
 
   <script>
     window.JOIApp.toggleIntakePassword = function () {

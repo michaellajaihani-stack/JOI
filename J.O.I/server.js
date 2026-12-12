@@ -2331,6 +2331,48 @@ async function createApplicant(body, req = null) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
     throw new HttpError(400, 'Enter a valid email address.');
   }
+  const PH_MOBILE_RE = /^09\d{9}$/;
+  const PH_ALT_PHONE_RE = /^(?:\d{8}|\d{10}|09\d{9})$/;
+  const PH_POSTAL_RE = /^\d{4}$/;
+  const NAME_CITY_RE = /^[A-Za-zÑñ][A-Za-zÑñ\s'.-]*$/;
+  const ADDRESS_RE = /^[A-Za-zÑñ0-9\s.,#/-]+$/;
+
+  if (!PH_MOBILE_RE.test(String(personal.telephone).trim())) {
+    throw new HttpError(400, 'Enter a valid 11-digit PH mobile number starting with 09.');
+  }
+  if (String(personal.altTelephone || '').trim() && !PH_ALT_PHONE_RE.test(String(personal.altTelephone).trim())) {
+    throw new HttpError(400, 'Alternate Telephone must be an 8-digit, 10-digit landline, or 11-digit PH mobile number (digits only).');
+  }
+  if (!PH_POSTAL_RE.test(String(personal.postCode).trim())) {
+    throw new HttpError(400, 'Postal Code must be exactly 4 digits (e.g. 1209).');
+  }
+  const nameCityFields = [
+    ['First Name', personal.firstName],
+    ['Middle Name', personal.middleName],
+    ['Last Name', personal.lastName],
+    ['City', personal.city],
+    ["Father's Full Name", family.fatherName],
+    ["Mother's Full Name", family.motherName],
+    ['Primary Emergency Contact Name', family.emergencyContactName]
+  ];
+  for (const [label, val] of nameCityFields) {
+    const trimmed = String(val || '').trim();
+    if (trimmed && !NAME_CITY_RE.test(trimmed)) {
+      throw new HttpError(400, `${label} may only contain letters (A–Z, Ñ), spaces, hyphens, apostrophes, or periods.`);
+    }
+  }
+  const addressFields = [
+    ['Street Address 1', personal.address1],
+    ['Village / Barangay', personal.address2]
+  ];
+  for (const [label, val] of addressFields) {
+    if (!ADDRESS_RE.test(String(val || '').trim())) {
+      throw new HttpError(400, `${label} may only contain letters, numbers, spaces, and standard address punctuation (. , - # /).`);
+    }
+  }
+  if (!PH_ALT_PHONE_RE.test(String(family.emergencyContactPhone).trim())) {
+    throw new HttpError(400, 'Primary Emergency Contact Number must be an 11-digit PH mobile (09XXXXXXXXX) or 8/10-digit landline number.');
+  }
   const parsedDateOfBirth = new Date(`${personal.dob}T00:00:00Z`);
   if (
     !/^\d{4}-\d{2}-\d{2}$/.test(String(personal.dob)) ||

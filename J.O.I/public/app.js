@@ -291,11 +291,13 @@
     courseId: 'Degree Program Applying For',
     'personal.title': 'Title',
     'personal.firstName': 'First Name',
+    'personal.middleName': 'Middle Name',
     'personal.lastName': 'Last Name',
     'personal.dob': 'Date of Birth',
     'personal.sex': 'Sex',
     'personal.email': 'Email Address',
     'personal.telephone': 'Mobile Telephone',
+    'personal.altTelephone': 'Alternate Telephone',
     'personal.address1': 'Street Address 1',
     'personal.address2': 'Village / Barangay',
     'personal.city': 'City',
@@ -330,12 +332,25 @@
       return true;
     };
 
+    const PH_MOBILE_RE = /^09\d{9}$/;
+    const PH_ALT_PHONE_RE = /^(?:\d{8}|\d{10}|09\d{9})$/;
+    const PH_POSTAL_RE = /^\d{4}$/;
+    const NAME_CITY_RE = /^[A-Za-zÑñ][A-Za-zÑñ\s'.-]*$/;
+    const ADDRESS_RE = /^[A-Za-zÑñ0-9\s.,#/-]+$/;
+
     if (stepNum === 1) {
       req('personal.applicantType', d.personal.applicantType);
       req('courseId', d.courseId);
       req('personal.title', d.personal.title);
-      req('personal.firstName', d.personal.firstName);
-      req('personal.lastName', d.personal.lastName);
+      if (req('personal.firstName', d.personal.firstName) && !NAME_CITY_RE.test(String(d.personal.firstName).trim())) {
+        errors['personal.firstName'] = 'Use letters (A–Z, Ñ), spaces, hyphens, apostrophes, or periods only.';
+      }
+      if (String(d.personal.middleName || '').trim() && !NAME_CITY_RE.test(String(d.personal.middleName).trim())) {
+        errors['personal.middleName'] = 'Use letters (A–Z, Ñ), spaces, hyphens, apostrophes, or periods only.';
+      }
+      if (req('personal.lastName', d.personal.lastName) && !NAME_CITY_RE.test(String(d.personal.lastName).trim())) {
+        errors['personal.lastName'] = 'Use letters (A–Z, Ñ), spaces, hyphens, apostrophes, or periods only.';
+      }
       if (req('personal.dob', d.personal.dob)) {
         const parsedDob = new Date(`${d.personal.dob}T00:00:00Z`);
         if (
@@ -356,11 +371,24 @@
           errors['personal.email'] = 'Enter a valid email address.';
         }
       }
-      req('personal.telephone', d.personal.telephone);
-      req('personal.address1', d.personal.address1);
-      req('personal.address2', d.personal.address2);
-      req('personal.city', d.personal.city);
-      req('personal.postCode', d.personal.postCode);
+      if (req('personal.telephone', d.personal.telephone) && !PH_MOBILE_RE.test(String(d.personal.telephone).trim())) {
+        errors['personal.telephone'] = 'Enter a valid 11-digit PH mobile number starting with 09.';
+      }
+      if (String(d.personal.altTelephone || '').trim() && !PH_ALT_PHONE_RE.test(String(d.personal.altTelephone).trim())) {
+        errors['personal.altTelephone'] = 'Enter a valid 8-digit, 10-digit landline (e.g. 0288124400), or 11-digit PH mobile number (09XXXXXXXXX).';
+      }
+      if (req('personal.address1', d.personal.address1) && !ADDRESS_RE.test(String(d.personal.address1).trim())) {
+        errors['personal.address1'] = 'Use only letters, numbers, spaces, and standard address punctuation (. , - # /).';
+      }
+      if (req('personal.address2', d.personal.address2) && !ADDRESS_RE.test(String(d.personal.address2).trim())) {
+        errors['personal.address2'] = 'Use only letters, numbers, spaces, and standard address punctuation (. , - # /).';
+      }
+      if (req('personal.city', d.personal.city) && !NAME_CITY_RE.test(String(d.personal.city).trim())) {
+        errors['personal.city'] = 'Use letters (A–Z, Ñ), spaces, hyphens, apostrophes, or periods only.';
+      }
+      if (req('personal.postCode', d.personal.postCode) && !PH_POSTAL_RE.test(String(d.personal.postCode).trim())) {
+        errors['personal.postCode'] = 'Enter a valid 4-digit Philippine postal code (e.g. 1209).';
+      }
     } else if (stepNum === 2) {
       req('education.highSchool', d.education.highSchool);
       req('education.lrn', d.education.lrn);
@@ -379,13 +407,21 @@
         }
       }
     } else if (stepNum === 3) {
-      req('family.fatherName', d.family.fatherName);
+      if (req('family.fatherName', d.family.fatherName) && !NAME_CITY_RE.test(String(d.family.fatherName).trim())) {
+        errors['family.fatherName'] = 'Use letters (A–Z, Ñ), spaces, hyphens, apostrophes, or periods only.';
+      }
       req('family.fatherOccupation', d.family.fatherOccupation);
-      req('family.motherName', d.family.motherName);
+      if (req('family.motherName', d.family.motherName) && !NAME_CITY_RE.test(String(d.family.motherName).trim())) {
+        errors['family.motherName'] = 'Use letters (A–Z, Ñ), spaces, hyphens, apostrophes, or periods only.';
+      }
       req('family.motherOccupation', d.family.motherOccupation);
-      req('family.emergencyContactName', d.family.emergencyContactName);
+      if (req('family.emergencyContactName', d.family.emergencyContactName) && !NAME_CITY_RE.test(String(d.family.emergencyContactName).trim())) {
+        errors['family.emergencyContactName'] = 'Use letters (A–Z, Ñ), spaces, hyphens, apostrophes, or periods only.';
+      }
       req('family.emergencyContactRelation', d.family.emergencyContactRelation);
-      req('family.emergencyContactPhone', d.family.emergencyContactPhone);
+      if (req('family.emergencyContactPhone', d.family.emergencyContactPhone) && !PH_ALT_PHONE_RE.test(String(d.family.emergencyContactPhone).trim())) {
+        errors['family.emergencyContactPhone'] = 'Enter a valid 11-digit PH mobile (09XXXXXXXXX) or 8/10-digit landline number.';
+      }
       req('family.annualIncome', d.family.annualIncome);
     }
 
@@ -3917,16 +3953,17 @@
         <div class="form-grid">
           <div class="${fieldCls('personal.firstName')}">
             <label for="intake-first-name">First Name ${reqStar}</label>
-            <input id="intake-first-name" type="text" data-intake-field="personal.firstName" required aria-required="true" aria-invalid="${errs['personal.firstName'] ? 'true' : 'false'}" autocomplete="off" value="${escapeHtml(d.personal.firstName)}" placeholder="e.g. Maria Clara" oninput="this.value=this.value.replace(/[^a-zA-ZÀ-ÿ\s-]/g,'');window.JOIApp.updateDraft('personal','firstName',this.value)" />
+            <input id="intake-first-name" type="text" class="name-only" data-intake-field="personal.firstName" data-section="personal" data-key="firstName" required aria-required="true" aria-invalid="${errs['personal.firstName'] ? 'true' : 'false'}" autocomplete="off" value="${escapeHtml(d.personal.firstName)}" placeholder="e.g. Maria Clara" />
             ${errMsg('personal.firstName')}
           </div>
-          <div class="form-field">
+          <div class="${fieldCls('personal.middleName')}">
             <label for="intake-middle-name">Middle Name ${optTag}</label>
-            <input id="intake-middle-name" type="text" autocomplete="off" value="${escapeHtml(d.personal.middleName)}" placeholder="e.g. Santos" oninput="this.value=this.value.replace(/[^a-zA-ZÀ-ÿ\s-]/g,'');window.JOIApp.updateDraft('personal','middleName',this.value)" />
+            <input id="intake-middle-name" type="text" class="name-only" data-intake-field="personal.middleName" data-section="personal" data-key="middleName" aria-invalid="${errs['personal.middleName'] ? 'true' : 'false'}" autocomplete="off" value="${escapeHtml(d.personal.middleName)}" placeholder="e.g. Santos" />
+            ${errMsg('personal.middleName')}
           </div>
           <div class="${fieldCls('personal.lastName')}">
             <label for="intake-last-name">Last Name ${reqStar}</label>
-            <input id="intake-last-name" type="text" data-intake-field="personal.lastName" required aria-required="true" aria-invalid="${errs['personal.lastName'] ? 'true' : 'false'}" autocomplete="off" value="${escapeHtml(d.personal.lastName)}" placeholder="e.g. Reyes" oninput="this.value=this.value.replace(/[^a-zA-ZÀ-ÿ\s-]/g,'');window.JOIApp.updateDraft('personal','lastName',this.value)" />
+            <input id="intake-last-name" type="text" class="name-only" data-intake-field="personal.lastName" data-section="personal" data-key="lastName" required aria-required="true" aria-invalid="${errs['personal.lastName'] ? 'true' : 'false'}" autocomplete="off" value="${escapeHtml(d.personal.lastName)}" placeholder="e.g. Reyes" />
             ${errMsg('personal.lastName')}
           </div>
           <div class="${fieldCls('personal.dob')}">
@@ -3953,34 +3990,35 @@
           </div>
           <div class="${fieldCls('personal.telephone')}">
             <label for="intake-telephone">Mobile Telephone ${reqStar}</label>
-            <input id="intake-telephone" type="tel" inputmode="numeric" class="tel-only" data-intake-field="personal.telephone" data-section="personal" data-key="telephone" required aria-required="true" aria-invalid="${errs['personal.telephone'] ? 'true' : 'false'}" autocomplete="off" value="${escapeHtml(d.personal.telephone)}" placeholder="e.g. 09175550192" />
+            <input id="intake-telephone" type="tel" inputmode="numeric" maxlength="11" pattern="09[0-9]{9}" class="tel-only" data-intake-field="personal.telephone" data-section="personal" data-key="telephone" required aria-required="true" aria-invalid="${errs['personal.telephone'] ? 'true' : 'false'}" autocomplete="off" value="${escapeHtml(d.personal.telephone)}" placeholder="e.g. 09175550192" />
             ${errMsg('personal.telephone')}
           </div>
-          <div class="form-field">
+          <div class="${fieldCls('personal.altTelephone')}">
             <label for="intake-alt-telephone">Alternate Telephone ${optTag}</label>
-            <input id="intake-alt-telephone" type="tel" inputmode="numeric" class="tel-only" data-section="personal" data-key="altTelephone" autocomplete="off" value="${escapeHtml(d.personal.altTelephone)}" placeholder="e.g. 0288124400" />
+            <input id="intake-alt-telephone" type="tel" inputmode="numeric" maxlength="11" class="tel-only" data-intake-field="personal.altTelephone" data-section="personal" data-key="altTelephone" aria-invalid="${errs['personal.altTelephone'] ? 'true' : 'false'}" autocomplete="off" value="${escapeHtml(d.personal.altTelephone)}" placeholder="e.g. 0288124400" />
+            ${errMsg('personal.altTelephone')}
           </div>
         </div>
 
         <div class="form-grid">
           <div class="${fieldCls('personal.address1')}">
             <label for="intake-address1">Street Address 1 ${reqStar}</label>
-            <input id="intake-address1" type="text" data-intake-field="personal.address1" required aria-required="true" aria-invalid="${errs['personal.address1'] ? 'true' : 'false'}" autocomplete="off" value="${escapeHtml(d.personal.address1)}" oninput="window.JOIApp.updateDraft('personal','address1',this.value)" />
+            <input id="intake-address1" type="text" class="address-only" data-intake-field="personal.address1" data-section="personal" data-key="address1" required aria-required="true" aria-invalid="${errs['personal.address1'] ? 'true' : 'false'}" autocomplete="off" value="${escapeHtml(d.personal.address1)}" />
             ${errMsg('personal.address1')}
           </div>
           <div class="${fieldCls('personal.address2')}">
             <label for="intake-address2">Village / Barangay ${reqStar}</label>
-            <input id="intake-address2" type="text" data-intake-field="personal.address2" required aria-required="true" aria-invalid="${errs['personal.address2'] ? 'true' : 'false'}" autocomplete="off" value="${escapeHtml(d.personal.address2)}" oninput="window.JOIApp.updateDraft('personal','address2',this.value)" />
+            <input id="intake-address2" type="text" class="address-only" data-intake-field="personal.address2" data-section="personal" data-key="address2" required aria-required="true" aria-invalid="${errs['personal.address2'] ? 'true' : 'false'}" autocomplete="off" value="${escapeHtml(d.personal.address2)}" />
             ${errMsg('personal.address2')}
           </div>
           <div class="${fieldCls('personal.city')}">
             <label for="intake-city">City ${reqStar}</label>
-            <input id="intake-city" type="text" data-intake-field="personal.city" required aria-required="true" aria-invalid="${errs['personal.city'] ? 'true' : 'false'}" autocomplete="off" value="${escapeHtml(d.personal.city)}" oninput="window.JOIApp.updateDraft('personal','city',this.value)" />
+            <input id="intake-city" type="text" class="name-only" data-intake-field="personal.city" data-section="personal" data-key="city" required aria-required="true" aria-invalid="${errs['personal.city'] ? 'true' : 'false'}" autocomplete="off" value="${escapeHtml(d.personal.city)}" />
             ${errMsg('personal.city')}
           </div>
           <div class="${fieldCls('personal.postCode')}">
             <label for="intake-postcode">Postal Code ${reqStar}</label>
-            <input id="intake-postcode" type="text" data-intake-field="personal.postCode" required aria-required="true" aria-invalid="${errs['personal.postCode'] ? 'true' : 'false'}" autocomplete="off" value="${escapeHtml(d.personal.postCode)}" oninput="window.JOIApp.updateDraft('personal','postCode',this.value)" />
+            <input id="intake-postcode" type="text" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" class="postal-only" data-intake-field="personal.postCode" data-section="personal" data-key="postCode" required aria-required="true" aria-invalid="${errs['personal.postCode'] ? 'true' : 'false'}" autocomplete="off" value="${escapeHtml(d.personal.postCode)}" placeholder="e.g. 1209" />
             ${errMsg('personal.postCode')}
           </div>
         </div>
@@ -4066,7 +4104,7 @@
         <div class="form-grid">
           <div class="${fieldCls('family.emergencyContactName')}">
             <label for="intake-emerg-name">Primary Emergency Contact Name ${reqStar}</label>
-            <input id="intake-emerg-name" type="text" data-intake-field="family.emergencyContactName" required aria-required="true" aria-invalid="${errs['family.emergencyContactName'] ? 'true' : 'false'}" autocomplete="off" value="${escapeHtml(d.family.emergencyContactName)}" oninput="window.JOIApp.updateDraft('family','emergencyContactName',this.value)" />
+            <input id="intake-emerg-name" type="text" class="name-only" data-intake-field="family.emergencyContactName" data-section="family" data-key="emergencyContactName" required aria-required="true" aria-invalid="${errs['family.emergencyContactName'] ? 'true' : 'false'}" autocomplete="off" value="${escapeHtml(d.family.emergencyContactName)}" />
             ${errMsg('family.emergencyContactName')}
           </div>
           <div class="${fieldCls('family.emergencyContactRelation')}">
@@ -4076,7 +4114,7 @@
           </div>
           <div class="${fieldCls('family.emergencyContactPhone')}">
             <label for="intake-emerg-phone">Primary Emergency Contact Number ${reqStar}</label>
-            <input id="intake-emerg-phone" type="tel" class="tel-only" data-intake-field="family.emergencyContactPhone" data-section="family" data-key="emergencyContactPhone" required aria-required="true" aria-invalid="${errs['family.emergencyContactPhone'] ? 'true' : 'false'}" autocomplete="off" value="${escapeHtml(d.family.emergencyContactPhone)}" placeholder="e.g. 09178880144" />
+            <input id="intake-emerg-phone" type="tel" inputmode="numeric" maxlength="11" class="tel-only" data-intake-field="family.emergencyContactPhone" data-section="family" data-key="emergencyContactPhone" required aria-required="true" aria-invalid="${errs['family.emergencyContactPhone'] ? 'true' : 'false'}" autocomplete="off" value="${escapeHtml(d.family.emergencyContactPhone)}" placeholder="e.g. 09178880144" />
             ${errMsg('family.emergencyContactPhone')}
           </div>
           <div class="${fieldCls('family.annualIncome')}">
