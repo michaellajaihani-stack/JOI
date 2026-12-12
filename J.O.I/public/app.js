@@ -3984,13 +3984,6 @@
             ${errMsg('personal.postCode')}
           </div>
         </div>
-
-        <div class="alert-banner alert-info" style="margin-top:12px;">
-          <div>
-            <strong>Automatic Portal Credentials:</strong>
-            Your official <strong>8-digit Student ID</strong>, <strong>Portal Username</strong>, and <strong>Temporary Password</strong> will be automatically generated upon submission. Once you verify your email address, you can change your username and password anytime from your account.
-          </div>
-        </div>
       `;
     } else if (step === 2) {
       stepBody = `
