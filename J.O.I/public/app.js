@@ -3611,7 +3611,7 @@
               </div>
             ` : `
               <p class="auth-applicant-notice" style="margin-top:10px;margin-bottom:4px;">
-                Enter your assigned Employee ID first. Your department and role (<strong>ADMIN</strong>, <strong>REGISTRAR</strong>, <strong>DEAN</strong>, <strong>FINANCE</strong>, or <strong>FACULTY</strong>) will be auto-detected before credential entry.
+                Enter your assigned Employee ID first. Your department and role (<strong>REGISTRAR</strong>, <strong>DEAN</strong>, <strong>FINANCE</strong>, or <strong>FACULTY</strong>) will be auto-detected before credential entry.
               </p>
               <div class="auth-forgot-row" style="margin-top:8px;">
                 <button type="button" class="auth-forgot-link" onclick="window.JOIApp.openForgotPassword('', 'faculty-auth')">
