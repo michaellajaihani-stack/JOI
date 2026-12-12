@@ -5384,10 +5384,6 @@
                 <div class="stu-qr-channel">
                   <span id="qr-payment-channel-label" class="badge badge-navy">${escapeHtml(selectedPaymentMethod)}</span>
                 </div>
-                <div class="stu-qr-actions">
-                  <a id="qr-payment-enlarge" href="${selectedQrImage}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">Enlarge QR</a>
-                  <a id="qr-payment-download" href="${selectedQrImage}" download class="btn btn-outline btn-sm">Download QR</a>
-                </div>
               </div>
 
               <div class="stu-pay-right">
