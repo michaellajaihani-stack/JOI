@@ -2680,25 +2680,9 @@ body {
 
 .reg-lifecycle-row {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 6px;
-}
-
-.reg-reason-input {
-  flex: 1 1 130px;
-  min-width: 120px;
-  padding: 5px 8px;
-  border-radius: 6px;
-  border: 1px solid #cbd5e1;
-  font-size: 12px;
-  color: #0f172a;
-}
-
-.reg-reason-input:focus {
-  outline: none;
-  border-color: #0b1d45;
-  box-shadow: 0 0 0 2px rgba(11, 29, 69, 0.14);
+  gap: 8px;
 }
 
 .reg-pending-controls {

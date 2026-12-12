@@ -4235,10 +4235,11 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/registrar/set-lifecycle' && req.method === 'POST') {
       const employee = await requireRole(req, ['ADMIN', 'REGISTRAR']);
       const { studentId, status, reason } = await parseBody(req);
+      const effectiveReason = String(reason || '').trim() || `Lifecycle updated to ${status} by Registrar`;
       const { error } = await supabase.rpc('joi_set_student_lifecycle', {
         p_student_id: Number(studentId),
         p_status: status,
-        p_reason: String(reason || '').trim(),
+        p_reason: effectiveReason,
         p_actor_id: employee.lngEmpID
       });
       if (error) throw error;

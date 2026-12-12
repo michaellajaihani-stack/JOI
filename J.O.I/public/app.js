@@ -6231,7 +6231,6 @@
                                   <option value="Graduated">Graduated</option>
                                   <option value="Transferred">Transferred</option>
                                 </select>
-                                <input id="lifecycle-reason-${record.lngStudentID}" class="reg-reason-input" type="text" placeholder="Required reason" />
                                 <button type="button" class="btn btn-outline btn-sm" onclick="window.JOIApp.registrarSetLifecycle(${record.lngStudentID}, document.getElementById('lifecycle-status-${record.lngStudentID}').value)">Update Lifecycle</button>
                               </div>
                             ` : ''}
@@ -8620,10 +8619,9 @@
     },
     async registrarSetLifecycle(studentId, status) {
       try {
-        const reason = document.getElementById(`lifecycle-reason-${studentId}`)?.value || '';
         const response = await apiFetch('/api/registrar/set-lifecycle', {
           method: 'POST',
-          body: JSON.stringify({ studentId, status, reason })
+          body: JSON.stringify({ studentId, status })
         });
         await refreshStaffPortal();
         showToast(response.message, 'success');
