@@ -5536,6 +5536,122 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+const EXPANDED_FACULTY_SEED = [
+  // Tech & Engineering (+6 -> 8 Total)
+  { strEmpCode: 'FAC-TECH-003', strEmpName: 'Prof. Rafael Villanueva', strEmpEmail: 'rafael.villanueva@joiacademy.edu.ph', collegeCode: 'TECH' },
+  { strEmpCode: 'FAC-TECH-004', strEmpName: 'Prof. Bianca Navarro', strEmpEmail: 'bianca.navarro@joiacademy.edu.ph', collegeCode: 'TECH' },
+  { strEmpCode: 'FAC-TECH-005', strEmpName: 'Prof. Marco Aquino', strEmpEmail: 'marco.aquino@joiacademy.edu.ph', collegeCode: 'TECH' },
+  { strEmpCode: 'FAC-TECH-006', strEmpName: 'Prof. Clarissa Bautista', strEmpEmail: 'clarissa.bautista@joiacademy.edu.ph', collegeCode: 'TECH' },
+  { strEmpCode: 'FAC-TECH-007', strEmpName: 'Prof. Jericho Morales', strEmpEmail: 'jericho.morales@joiacademy.edu.ph', collegeCode: 'TECH' },
+  { strEmpCode: 'FAC-TECH-008', strEmpName: 'Prof. Denise Ramos', strEmpEmail: 'denise.ramos@joiacademy.edu.ph', collegeCode: 'TECH' },
+  // Business & Management (+6 -> 8 Total)
+  { strEmpCode: 'FAC-BUS-003', strEmpName: 'Prof. Katrina Soriano', strEmpEmail: 'katrina.soriano@joiacademy.edu.ph', collegeCode: 'BUS' },
+  { strEmpCode: 'FAC-BUS-004', strEmpName: 'Prof. Miguel Castillo', strEmpEmail: 'miguel.castillo@joiacademy.edu.ph', collegeCode: 'BUS' },
+  { strEmpCode: 'FAC-BUS-005', strEmpName: 'Prof. Patricia Lim', strEmpEmail: 'patricia.lim@joiacademy.edu.ph', collegeCode: 'BUS' },
+  { strEmpCode: 'FAC-BUS-006', strEmpName: 'Prof. Enrico Velasco', strEmpEmail: 'enrico.velasco@joiacademy.edu.ph', collegeCode: 'BUS' },
+  { strEmpCode: 'FAC-BUS-007', strEmpName: 'Prof. Hannah Domingo', strEmpEmail: 'hannah.domingo@joiacademy.edu.ph', collegeCode: 'BUS' },
+  { strEmpCode: 'FAC-BUS-008', strEmpName: 'Prof. Julian Pascual', strEmpEmail: 'julian.pascual@joiacademy.edu.ph', collegeCode: 'BUS' },
+  // Allied Health & Sciences (+6 -> 8 Total)
+  { strEmpCode: 'FAC-AHS-003', strEmpName: 'Prof. Theresa Mercado', strEmpEmail: 'theresa.mercado@joiacademy.edu.ph', collegeCode: 'AHS' },
+  { strEmpCode: 'FAC-AHS-004', strEmpName: 'Prof. Paolo Fernandez', strEmpEmail: 'paolo.fernandez@joiacademy.edu.ph', collegeCode: 'AHS' },
+  { strEmpCode: 'FAC-AHS-005', strEmpName: 'Prof. Angela Salazar', strEmpEmail: 'angela.salazar@joiacademy.edu.ph', collegeCode: 'AHS' },
+  { strEmpCode: 'FAC-AHS-006', strEmpName: 'Prof. Vincent Ocampo', strEmpEmail: 'vincent.ocampo@joiacademy.edu.ph', collegeCode: 'AHS' },
+  { strEmpCode: 'FAC-AHS-007', strEmpName: 'Prof. Bea Tolentino', strEmpEmail: 'bea.tolentino@joiacademy.edu.ph', collegeCode: 'AHS' },
+  { strEmpCode: 'FAC-AHS-008', strEmpName: 'Prof. Christian Manalo', strEmpEmail: 'christian.manalo@joiacademy.edu.ph', collegeCode: 'AHS' },
+  // Arts, Public Safety & Education (+6 -> 8 Total)
+  { strEmpCode: 'FAC-APE-003', strEmpName: 'Prof. Monique De Leon', strEmpEmail: 'monique.deleon@joiacademy.edu.ph', collegeCode: 'APE' },
+  { strEmpCode: 'FAC-APE-004', strEmpName: 'Prof. Carlo Evangelista', strEmpEmail: 'carlo.evangelista@joiacademy.edu.ph', collegeCode: 'APE' },
+  { strEmpCode: 'FAC-APE-005', strEmpName: 'Prof. Isabelle Guevarra', strEmpEmail: 'isabelle.guevarra@joiacademy.edu.ph', collegeCode: 'APE' },
+  { strEmpCode: 'FAC-APE-006', strEmpName: 'Prof. Ramon Pangilinan', strEmpEmail: 'ramon.pangilinan@joiacademy.edu.ph', collegeCode: 'APE' },
+  { strEmpCode: 'FAC-APE-007', strEmpName: 'Prof. Stephanie Alcantara', strEmpEmail: 'stephanie.alcantara@joiacademy.edu.ph', collegeCode: 'APE' },
+  { strEmpCode: 'FAC-APE-008', strEmpName: 'Prof. Noel Dizon', strEmpEmail: 'noel.dizon@joiacademy.edu.ph', collegeCode: 'APE' }
+];
+
+async function seedExpandedFacultyDirectory() {
+  const [colleges, positions, existingEmployees] = await Promise.all([
+    rows('tblColleges', 'lngCollegeID'),
+    rows('tblEmpJobPosition', 'lngEmpPositionID'),
+    rows('tblEmployees', 'lngEmpID')
+  ]);
+
+  const collegeByCode = new Map(
+    colleges.map((c) => [String(c.strCollegeCode || '').trim().toUpperCase(), c])
+  );
+  const facultyPosition = positions.find((p) => /faculty|professor/i.test(String(p.strEmpPosition || ''))) || positions[0];
+  const existingByCode = new Set(existingEmployees.map((e) => String(e.strEmpCode || '').trim().toUpperCase()));
+  const existingByEmail = new Set(existingEmployees.map((e) => String(e.strEmpEmail || '').trim().toLowerCase()));
+
+  const toCreate = EXPANDED_FACULTY_SEED.filter(
+    (entry) =>
+      !existingByCode.has(entry.strEmpCode.toUpperCase()) &&
+      !existingByEmail.has(entry.strEmpEmail.toLowerCase())
+  );
+
+  if (toCreate.length === 0) {
+    return { created: 0, totalSeeded: EXPANDED_FACULTY_SEED.length };
+  }
+
+  const defaultPassword = process.env.SEED_FACULTY_DEFAULT_PASSWORD || 'JoiFaculty2026!';
+  let createdCount = 0;
+
+  // Build map of existing auth users by email only if we need to seed missing faculty
+  const authUserByEmail = new Map();
+  let page = 1;
+  while (true) {
+    const { data, error } = await supabase.auth.admin.listUsers({ page, perPage: 1000 });
+    if (error) break;
+    const users = data?.users || [];
+    for (const u of users) {
+      if (u.email) authUserByEmail.set(String(u.email).trim().toLowerCase(), u);
+    }
+    if (users.length < 1000) break;
+    page += 1;
+  }
+
+  for (const entry of toCreate) {
+    const college = collegeByCode.get(entry.collegeCode);
+    if (!college) continue;
+    const emailLower = entry.strEmpEmail.toLowerCase();
+    let authUser = authUserByEmail.get(emailLower);
+    if (!authUser) {
+      const { data: authData, error: authErr } = await supabase.auth.admin.createUser({
+        email: emailLower,
+        password: defaultPassword,
+        email_confirm: true,
+        user_metadata: {
+          full_name: entry.strEmpName,
+          role: 'FACULTY',
+          emp_code: entry.strEmpCode
+        }
+      });
+      if (authErr || !authData?.user) {
+        console.warn(`[SEED FACULTY] Auth creation skipped for ${entry.strEmpCode}:`, authErr?.message || 'unknown error');
+        continue;
+      }
+      authUser = authData.user;
+      authUserByEmail.set(emailLower, authUser);
+    }
+
+    await insertOne('tblEmployees', {
+      authUserId: authUser.id,
+      strEmpCode: entry.strEmpCode,
+      strEmpName: entry.strEmpName,
+      strEmpEmail: emailLower,
+      strAccess: 'FACULTY',
+      strDepartment: college.strCollegeName,
+      lngCollegeID: college.lngCollegeID,
+      lngEmpPositionID: facultyPosition?.lngEmpPositionID || 4,
+      ysnActive: 1
+    });
+    createdCount += 1;
+  }
+
+  if (createdCount > 0) {
+    console.log(`[SEED FACULTY] Seeded ${createdCount} new teaching faculty account(s) across the 4 colleges.`);
+  }
+  return { created: createdCount, totalSeeded: EXPANDED_FACULTY_SEED.length };
+}
+
 server.listen(PORT, () => {
   console.log(`J.O.I Academy Supabase API running at http://localhost:${PORT}`);
   if (!isEmailConfigured()) {
@@ -5543,5 +5659,8 @@ server.listen(PORT, () => {
   }
   migrateStudentNumbersToYYYYXXXX().catch((err) => {
     console.error('[MIGRATION] Student ID YYYYXXXX migration failed on startup:', err?.message || err);
+  });
+  seedExpandedFacultyDirectory().catch((err) => {
+    console.error('[SEED FACULTY] Startup faculty seed failed:', err?.message || err);
   });
 });
