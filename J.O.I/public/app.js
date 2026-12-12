@@ -5975,7 +5975,7 @@
           <div class="csp-header">
             <div class="csp-header-top">
               <div>
-                <h3 class="csp-title">Consolidated Student Profile &mdash; ${escapeHtml(student.strLastName)}, ${escapeHtml(student.strFirstName)}</h3>
+                <h3 class="csp-title">Student Profile &mdash; ${escapeHtml(student.strLastName)}, ${escapeHtml(student.strFirstName)}</h3>
                 <div class="csp-pills-row">
                   <span class="csp-pill"><strong>Student ID:</strong> <code>${escapeHtml(student.strStudentNo || '—')}</code></span>
                   <span class="csp-pill"><strong>Application Ref:</strong> <code>${escapeHtml(profile.application?.strApplicationReference || '—')}</code></span>
@@ -6433,7 +6433,7 @@
                         <td class="reg-col-actions">
                           <div class="reg-actions-stack">
                             <div class="reg-actions-row">
-                              <button type="button" class="btn btn-outline btn-sm" onclick="window.JOIApp.registrarOpenProfile(${record.lngStudentID})">View Consolidated Profile</button>
+                              <button type="button" class="btn btn-outline btn-sm" onclick="window.JOIApp.registrarOpenProfile(${record.lngStudentID})">View Student Profile</button>
                               ${activeTab.status === 'Unofficially Enrolled' ? `<button type="button" class="btn btn-primary btn-sm" onclick="window.JOIApp.registrarConfirmEnrollment(${record.lngStudentID})">Confirm Official Enrollment</button>` : ''}
                             </div>
                             ${activeTab.status === 'Pending Application' && application?.lngApplicationID && application.strAdmissionStatus !== 'Rejected' ? `
