@@ -5108,29 +5108,6 @@
       }).join('');
 
       tabContent = `
-        <div class="stu-kpi-grid">
-          <div class="kpi-card stu-kpi-card stu-kpi-program">
-            <div class="kpi-label">Program &amp; Year Level</div>
-            <div class="kpi-value" style="font-size:18px;">${escapeHtml(stu.strCourseCode || '—')} &bull; Year ${escapeHtml(stu.intYearLevel || '—')}</div>
-            <div class="kpi-sub">${escapeHtml(stu.strCourseDescription || '')}</div>
-          </div>
-          <div class="kpi-card stu-kpi-card stu-kpi-units">
-            <div class="kpi-label">Earned / Enrolled Units</div>
-            <div class="kpi-value">${overallEarnedUnits} <span style="font-size:13.5px;color:#64748b;font-weight:600;">/ ${overallEnrolledUnits} Units</span></div>
-            <div class="kpi-sub">${allEnrolled.length} ${allEnrolled.length === 1 ? 'subject' : 'subjects'} on record</div>
-          </div>
-          <div class="kpi-card stu-kpi-card stu-kpi-status">
-            <div class="kpi-label">General Weighted Average (GWA)</div>
-            <div class="kpi-value">${escapeHtml(overallGwa)}</div>
-            <div class="kpi-sub">${overallGradedUnits > 0 ? `Computed from ${overallGradedUnits} published units` : 'No published numeric grades yet'}</div>
-          </div>
-          <div class="kpi-card stu-kpi-card stu-kpi-balance">
-            <div class="kpi-label">Academic Standing</div>
-            <div class="kpi-value" style="font-size:17px;"><span class="badge ${standingBadge}" style="font-size:13px;padding:5px 12px;">${escapeHtml(standingLabel)}</span></div>
-            <div class="kpi-sub">${escapeHtml(stu.strSemester || '')}</div>
-          </div>
-        </div>
-
         <div class="panel-card">
           <div class="panel-header">
             <h3>Official Copy of Grades</h3>
