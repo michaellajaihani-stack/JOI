@@ -2360,6 +2360,154 @@ body {
   border-top: 2px solid #051938;
 }
 
+/* Consolidated Student Profile Master Sheet */
+.csp-master-card {
+  border: 2px solid var(--joi-gold);
+  overflow: hidden;
+}
+
+.csp-header {
+  background: linear-gradient(135deg, #f8fafc 0%, #eef2f7 100%);
+  border-bottom: 2px solid #e2e8f0;
+  padding: 18px 22px;
+}
+
+.csp-header-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.csp-title {
+  margin: 0 0 10px;
+  font-family: var(--font-serif);
+  font-size: 20px;
+  color: var(--joi-navy);
+}
+
+.csp-pills-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.csp-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12.5px;
+  color: #334155;
+}
+
+.csp-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px 22px;
+}
+
+.csp-section-card {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 16px 18px;
+}
+
+.csp-section-head {
+  font-size: 12.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--joi-navy);
+  padding-bottom: 8px;
+  margin-bottom: 14px;
+  border-bottom: 2px solid #e2e8f0;
+}
+
+.csp-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px 20px;
+}
+
+.csp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.csp-span-2 {
+  grid-column: span 2;
+}
+
+.csp-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #64748b;
+}
+
+.csp-value {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: #0f172a;
+  line-height: 1.45;
+}
+
+.csp-break {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.csp-requirements-card {
+  margin: 0 !important;
+}
+
+.csp-req-list {
+  margin: 8px 0 0 18px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.csp-lifecycle-table {
+  table-layout: fixed;
+  width: 100%;
+}
+
+.csp-lifecycle-table th,
+.csp-lifecycle-table td {
+  vertical-align: top;
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.csp-wrap-cell {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: normal;
+}
+
+@media (max-width: 820px) {
+  .csp-grid-3 {
+    grid-template-columns: 1fr;
+  }
+  .csp-span-2 {
+    grid-column: span 1;
+  }
+}
+
 .df-subject-pills {
   display: flex;
   flex-wrap: wrap;

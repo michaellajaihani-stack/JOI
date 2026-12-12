@@ -5954,109 +5954,246 @@
       if (!student) return '';
       const education = student.jsonEducationalBg || {};
       const family = student.jsonFamilyInfo || {};
-      return `
-        <div class="panel-card" style="border:2px solid var(--joi-gold);">
-          <div class="panel-header">
-            <h3>Consolidated Student Profile — ${escapeHtml(student.strLastName)}, ${escapeHtml(student.strFirstName)}</h3>
-            <button class="btn btn-outline btn-sm" onclick="window.JOIApp.closeRegistrarProfile()">Close</button>
-          </div>
-          <div class="panel-body">
-            <div class="form-grid">
-              <div><strong>Lifecycle / Admission</strong><br/>${escapeHtml(student.strLifecycleStatus)} / ${escapeHtml(profile.application?.strAdmissionStatus || '—')}</div>
-              <div><strong>Student ID / Application Ref</strong><br/>${escapeHtml(student.strStudentNo)} / ${escapeHtml(profile.application?.strApplicationReference || '—')}</div>
-              <div><strong>Email / Phones</strong><br/>${escapeHtml(student['hypE-mailAddress'])} / ${escapeHtml(student.strTelephone)} / ${escapeHtml(student.strAltTelephone || '—')}</div>
-              <div><strong>Date of Birth</strong><br/>${escapeHtml(student.dtmDOB)}</div>
-              <div><strong>Sex</strong><br/>${escapeHtml(student.strGender || '—')}</div>
-              <div><strong>Address</strong><br/>${escapeHtml(student.strAddress1)}, ${escapeHtml(student.strAddress2)}, ${escapeHtml(student.strCity)} ${escapeHtml(student.strPostCode)}</div>
-              <div><strong>Program / Year / Term</strong><br/>${escapeHtml(student.strCourseCode)} / ${escapeHtml(student.intYearLevel)} / ${escapeHtml(student.strSemester)}</div>
-              <div><strong>Last School / Track / Graduation</strong><br/>${escapeHtml(education.highSchool)} / ${escapeHtml(education.strand)} / ${escapeHtml(education.gradYear)}</div>
-              <div><strong>GWA / Honors / LRN</strong><br/>${escapeHtml(education.gwa)} / ${escapeHtml(education.honors || '—')} / ${escapeHtml(education.lrn || '—')}</div>
-              <div><strong>Applicant Classification</strong><br/>${escapeHtml(student.strApplicantClassification)}</div>
-              <div><strong>Father</strong><br/>${escapeHtml(family.fatherName || '—')} — ${escapeHtml(family.fatherOccupation || '—')}</div>
-              <div><strong>Mother</strong><br/>${escapeHtml(family.motherName || '—')} — ${escapeHtml(family.motherOccupation || '—')}</div>
-              <div><strong>Emergency Contact</strong><br/>${escapeHtml(family.emergencyContactName || '—')} (${escapeHtml(family.emergencyContactRelation || '—')}) — ${escapeHtml(family.emergencyContactPhone || '—')}</div>
-              <div><strong>Household Income</strong><br/>${escapeHtml(family.annualIncome || '—')}</div>
-              <div><strong>Registrar Remarks</strong><br/>${escapeHtml(profile.application?.strRegistrarRemarks || '—')}</div>
-            </div>
-            ${profile.requirements ? `
-              <div class="alert-banner ${profile.requirements.canConfirm ? 'alert-info' : 'alert-inc'}" style="margin-top:14px;">
-                <div><strong>Outstanding Enrollment Requirements</strong><br/>${profile.requirements.requirements.length ? profile.requirements.requirements.map(escapeHtml).join('<br/>') : 'All required documents, academic, subject, and financial checks are complete.'}</div>
-              </div>
-            ` : ''}
-            ${profile.lifecycleHistory?.length ? `
-              <h4 style="margin:16px 0 8px;">Lifecycle History</h4>
-              <div class="data-table-wrap">
-                <table class="data-table">
-                  <thead>
-                    <tr>
-                      <th>From Status</th>
-                      <th>To Status</th>
-                      <th>Reason / Remarks</th>
-                      <th>Date Changed</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    ${profile.lifecycleHistory.map((item) => `
-                      <tr>
-                        <td>${escapeHtml(item.strFromStatus || 'New')}</td>
-                        <td><strong>${escapeHtml(item.strToStatus || '—')}</strong></td>
-                        <td>${escapeHtml(item.strReason || '—')}</td>
-                        <td>${escapeHtml(formatSubmittedDate(item.dtmChanged) || item.dtmChanged || '—')}</td>
-                      </tr>
-                    `).join('')}
-                  </tbody>
-                </table>
-              </div>
-            ` : ''}
-            <h4 style="margin:16px 0 8px;">Admission Documents &amp; Review History</h4>
-            <div class="data-table-wrap"><table class="data-table">
-              <thead><tr><th>Category / Version</th><th>File</th><th>Uploaded</th><th>Status</th><th>Registrar Remarks</th><th>Review</th></tr></thead>
-              <tbody>
-                ${profileDocuments.map((document) => {
-                  const history = (profile.documentHistory || []).filter((entry) => Number(entry.lngDocID) === Number(document.lngDocID));
-                  return `<tr>
-                    <td>${escapeHtml(document.strDocType)}<br/><small>Version ${escapeHtml(document.intSubmissionVersion || '—')}</small></td>
-                    <td>${registrarDocumentFileCell(document)}</td>
-                    <td>${escapeHtml(formatSubmittedDate(document.dteUploaded) || '—')}</td>
-                    <td><span class="badge ${document.strStatus === 'Approved' ? 'badge-success' : (document.strStatus === 'Rejected' ? 'badge-danger' : 'badge-warning')}">${escapeHtml(document.strStatus)}</span></td>
-                    <td>${escapeHtml(document.strRemarks || '—')}<br/><small>${history.map((entry) => `${escapeHtml(entry.strAction)}: ${escapeHtml(entry.strStatus)} — ${escapeHtml(entry.strRemarks || '')}`).join('<br/>')}</small></td>
-                    <td>${document.strStoragePath && ['Pending', 'Rejected'].includes(document.strStatus) ? `
-                      <input id="doc-review-remarks-${document.lngDocID}" type="text" placeholder="Required rejection reason" />
-                      <button class="btn btn-success btn-sm" onclick="window.JOIApp.registrarReviewDoc(${document.lngDocID}, 'Approved')">Approve</button>
-                      <button class="btn btn-danger btn-sm" onclick="window.JOIApp.registrarReviewDoc(${document.lngDocID}, 'Rejected')">Reject</button>
-                    ` : '—'}</td>
-                  </tr>`;
-                }).join('') || '<tr><td colspan="6">No document submissions yet.</td></tr>'}
-              </tbody>
-            </table></div>
-            <h4 style="margin:16px 0 8px;">Financial &amp; Payment History</h4>
-            <p style="margin:0 0 8px;">Outstanding balance: <strong>${formatPHP(student.curOutstandingBalance)}</strong> &bull; Current lifecycle: <strong>${escapeHtml(student.strLifecycleStatus)}</strong></p>
-            ${profile.bundle.payments.length ? `
-              <div class="data-table-wrap" style="margin-bottom:16px;">
-                <table class="data-table">
-                  <thead>
-                    <tr>
-                      <th>Reference No.</th>
-                      <th>Amount</th>
-                      <th>Status</th>
-                      <th>Remarks</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    ${profile.bundle.payments.map((payment) => `
-                      <tr>
-                        <td><code>${escapeHtml(payment.strReferenceNo || '—')}</code></td>
-                        <td><strong>${formatPHP(payment.curAmount)}</strong></td>
-                        <td><span class="badge ${String(payment.strStatus || '').toLowerCase().includes('paid') || String(payment.strStatus || '').toLowerCase().includes('verified') ? 'badge-success' : 'badge-warning'}">${escapeHtml(payment.strStatus || '—')}</span></td>
-                        <td>${escapeHtml(payment.strRemarks || '—')}</td>
-                      </tr>
-                    `).join('')}
-                  </tbody>
-                </table>
-              </div>
-            ` : '<p class="text-muted" style="margin-bottom:16px;">No payment records yet.</p>'}
+      const fullName = [student.strTitle, student.strFirstName, student.strMiddleName, student.strLastName].filter(Boolean).join(' ').trim() || `${student.strFirstName || ''} ${student.strLastName || ''}`.trim();
+      const residentialAddress = [student.strAddress1, student.strAddress2, student.strCity, student.strPostCode].filter(Boolean).join(', ') || '—';
+      const programDisplay = [student.strCourseCode, student.strCourseDescription].filter(Boolean).join(' — ') || '—';
+      const gwaHonorsDisplay = [education.gwa, education.honors && education.honors !== 'None' ? education.honors : null].filter(Boolean).join(' — ') || '—';
+      const fatherDisplay = [family.fatherName, family.fatherOccupation].filter(Boolean).join(' — ') || '—';
+      const motherDisplay = [family.motherName, family.motherOccupation].filter(Boolean).join(' — ') || '—';
+      const lifecycleCls = student.strLifecycleStatus === 'Officially Enrolled'
+        ? 'badge-success'
+        : (student.strLifecycleStatus === 'Graduated'
+          ? 'badge-navy'
+          : (student.strLifecycleStatus === 'Dropped' ? 'badge-danger' : 'badge-warning'));
+      const admissionStatus = profile.application?.strAdmissionStatus || '—';
+      const admissionCls = admissionStatus === 'Approved'
+        ? 'badge-success'
+        : (admissionStatus === 'Rejected' ? 'badge-danger' : 'badge-warning');
 
-            <h4 style="margin:16px 0 8px;">Academic History &amp; Past Grades (Official Transcript Table)</h4>
+      return `
+        <div class="panel-card csp-master-card">
+          <div class="csp-header">
+            <div class="csp-header-top">
+              <div>
+                <h3 class="csp-title">Consolidated Student Profile &mdash; ${escapeHtml(student.strLastName)}, ${escapeHtml(student.strFirstName)}</h3>
+                <div class="csp-pills-row">
+                  <span class="csp-pill"><strong>Student ID:</strong> <code>${escapeHtml(student.strStudentNo || '—')}</code></span>
+                  <span class="csp-pill"><strong>Application Ref:</strong> <code>${escapeHtml(profile.application?.strApplicationReference || '—')}</code></span>
+                  <span class="csp-pill"><strong>Lifecycle Status:</strong> <span class="badge ${lifecycleCls}">${escapeHtml(student.strLifecycleStatus || '—')}</span></span>
+                  <span class="csp-pill"><strong>Admission:</strong> <span class="badge ${admissionCls}">${escapeHtml(admissionStatus)}</span></span>
+                </div>
+              </div>
+              <button class="btn btn-outline btn-sm" onclick="window.JOIApp.closeRegistrarProfile()">Close</button>
+            </div>
+          </div>
+
+          <div class="panel-body csp-body">
+            <div class="csp-section-card">
+              <div class="csp-section-head">Personal &amp; Contact Information</div>
+              <div class="csp-grid-3">
+                <div class="csp-field">
+                  <span class="csp-label">Full Name</span>
+                  <span class="csp-value">${escapeHtml(fullName)}</span>
+                </div>
+                <div class="csp-field">
+                  <span class="csp-label">Date of Birth</span>
+                  <span class="csp-value">${escapeHtml(student.dtmDOB || '—')}</span>
+                </div>
+                <div class="csp-field">
+                  <span class="csp-label">Sex</span>
+                  <span class="csp-value">${escapeHtml(student.strGender || '—')}</span>
+                </div>
+                <div class="csp-field">
+                  <span class="csp-label">Email Address</span>
+                  <span class="csp-value csp-break">${escapeHtml(student['hypE-mailAddress'] || '—')}</span>
+                </div>
+                <div class="csp-field">
+                  <span class="csp-label">Mobile Telephone</span>
+                  <span class="csp-value">${escapeHtml(student.strTelephone || '—')}</span>
+                </div>
+                <div class="csp-field">
+                  <span class="csp-label">Alternate Telephone</span>
+                  <span class="csp-value">${escapeHtml(student.strAltTelephone || '—')}</span>
+                </div>
+                <div class="csp-field csp-span-2">
+                  <span class="csp-label">Residential Address</span>
+                  <span class="csp-value">${escapeHtml(residentialAddress)}</span>
+                </div>
+                <div class="csp-field">
+                  <span class="csp-label">Registrar Remarks</span>
+                  <span class="csp-value">${escapeHtml(profile.application?.strRegistrarRemarks || '—')}</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="csp-section-card">
+              <div class="csp-section-head">Academic &amp; Enrollment Information</div>
+              <div class="csp-grid-3">
+                <div class="csp-field">
+                  <span class="csp-label">Degree Program</span>
+                  <span class="csp-value">${escapeHtml(programDisplay)}</span>
+                </div>
+                <div class="csp-field">
+                  <span class="csp-label">Year Level</span>
+                  <span class="csp-value">Year ${escapeHtml(student.intYearLevel || '1')}</span>
+                </div>
+                <div class="csp-field">
+                  <span class="csp-label">Academic Term</span>
+                  <span class="csp-value">${escapeHtml(student.strSemester || '—')}</span>
+                </div>
+                <div class="csp-field">
+                  <span class="csp-label">Applicant Classification</span>
+                  <span class="csp-value">${escapeHtml(student.strApplicantClassification || '—')}</span>
+                </div>
+                <div class="csp-field">
+                  <span class="csp-label">LRN</span>
+                  <span class="csp-value"><code>${escapeHtml(education.lrn || '—')}</code></span>
+                </div>
+                <div class="csp-field">
+                  <span class="csp-label">GWA / Honors</span>
+                  <span class="csp-value">${escapeHtml(gwaHonorsDisplay)}</span>
+                </div>
+                <div class="csp-field">
+                  <span class="csp-label">Last School Attended</span>
+                  <span class="csp-value">${escapeHtml(education.highSchool || '—')}</span>
+                </div>
+                <div class="csp-field">
+                  <span class="csp-label">SHS Track / Strand</span>
+                  <span class="csp-value">${escapeHtml(education.strand || '—')}</span>
+                </div>
+                <div class="csp-field">
+                  <span class="csp-label">Year Graduated</span>
+                  <span class="csp-value">${escapeHtml(education.gradYear || '—')}</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="csp-section-card">
+              <div class="csp-section-head">Family &amp; Emergency Contact</div>
+              <div class="csp-grid-3">
+                <div class="csp-field">
+                  <span class="csp-label">Father's Name &amp; Occupation</span>
+                  <span class="csp-value">${escapeHtml(fatherDisplay)}</span>
+                </div>
+                <div class="csp-field">
+                  <span class="csp-label">Mother's Name &amp; Occupation</span>
+                  <span class="csp-value">${escapeHtml(motherDisplay)}</span>
+                </div>
+                <div class="csp-field">
+                  <span class="csp-label">Household Income</span>
+                  <span class="csp-value">${escapeHtml(family.annualIncome || '—')}</span>
+                </div>
+                <div class="csp-field">
+                  <span class="csp-label">Emergency Contact Person</span>
+                  <span class="csp-value">${escapeHtml(family.emergencyContactName || '—')}</span>
+                </div>
+                <div class="csp-field">
+                  <span class="csp-label">Relationship</span>
+                  <span class="csp-value">${escapeHtml(family.emergencyContactRelation || '—')}</span>
+                </div>
+                <div class="csp-field">
+                  <span class="csp-label">Emergency Contact Number</span>
+                  <span class="csp-value">${escapeHtml(family.emergencyContactPhone || '—')}</span>
+                </div>
+              </div>
+            </div>
+
+            ${profile.requirements ? `
+              <div class="alert-banner ${profile.requirements.canConfirm ? 'alert-info' : 'alert-inc'} csp-requirements-card">
+                <div style="width:100%;">
+                  <strong>Outstanding Enrollment Requirements</strong>
+                  ${profile.requirements.requirements.length ? `
+                    <ul class="csp-req-list">
+                      ${profile.requirements.requirements.map((reqItem) => `<li>${escapeHtml(reqItem)}</li>`).join('')}
+                    </ul>
+                  ` : '<p style="margin:6px 0 0;">All required documents, academic, subject, and financial checks are complete.</p>'}
+                </div>
+              </div>
+            ` : ''}
+
+            ${profile.lifecycleHistory?.length ? `
+              <div class="csp-section-card">
+                <div class="csp-section-head">Lifecycle History</div>
+                <div class="data-table-wrap">
+                  <table class="data-table csp-lifecycle-table">
+                    <thead>
+                      <tr>
+                        <th style="width:18%;">From Status</th>
+                        <th style="width:19%;">To Status</th>
+                        <th style="width:43%;">Reason / Remarks</th>
+                        <th style="width:20%;">Date Changed</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${profile.lifecycleHistory.map((item) => `
+                        <tr>
+                          <td>${escapeHtml(item.strFromStatus || 'New')}</td>
+                          <td><strong>${escapeHtml(item.strToStatus || '—')}</strong></td>
+                          <td class="csp-wrap-cell">${escapeHtml(item.strReason || '—')}</td>
+                          <td>${escapeHtml(formatSubmittedDate(item.dtmChanged) || item.dtmChanged || '—')}</td>
+                        </tr>
+                      `).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ` : ''}
+
+            <div class="csp-section-card">
+              <div class="csp-section-head">Admission Documents &amp; Review History</div>
+              <div class="data-table-wrap"><table class="data-table">
+                <thead><tr><th>Category / Version</th><th>File</th><th>Uploaded</th><th>Status</th><th>Registrar Remarks</th><th>Review</th></tr></thead>
+                <tbody>
+                  ${profileDocuments.map((document) => {
+                    const history = (profile.documentHistory || []).filter((entry) => Number(entry.lngDocID) === Number(document.lngDocID));
+                    return `<tr>
+                      <td>${escapeHtml(document.strDocType)}<br/><small>Version ${escapeHtml(document.intSubmissionVersion || '—')}</small></td>
+                      <td>${registrarDocumentFileCell(document)}</td>
+                      <td>${escapeHtml(formatSubmittedDate(document.dteUploaded) || '—')}</td>
+                      <td><span class="badge ${document.strStatus === 'Approved' ? 'badge-success' : (document.strStatus === 'Rejected' ? 'badge-danger' : 'badge-warning')}">${escapeHtml(document.strStatus)}</span></td>
+                      <td class="csp-wrap-cell">${escapeHtml(document.strRemarks || '—')}<br/><small>${history.map((entry) => `${escapeHtml(entry.strAction)}: ${escapeHtml(entry.strStatus)} — ${escapeHtml(entry.strRemarks || '')}`).join('<br/>')}</small></td>
+                      <td>${document.strStoragePath && ['Pending', 'Rejected'].includes(document.strStatus) ? `
+                        <input id="doc-review-remarks-${document.lngDocID}" type="text" placeholder="Required rejection reason" />
+                        <button class="btn btn-success btn-sm" onclick="window.JOIApp.registrarReviewDoc(${document.lngDocID}, 'Approved')">Approve</button>
+                        <button class="btn btn-danger btn-sm" onclick="window.JOIApp.registrarReviewDoc(${document.lngDocID}, 'Rejected')">Reject</button>
+                      ` : '—'}</td>
+                    </tr>`;
+                  }).join('') || '<tr><td colspan="6">No document submissions yet.</td></tr>'}
+                </tbody>
+              </table></div>
+            </div>
+
+            <div class="csp-section-card">
+              <div class="csp-section-head">Financial &amp; Payment History</div>
+              <p style="margin:0 0 10px;font-size:13.5px;color:#334155;">Outstanding balance: <strong>${formatPHP(student.curOutstandingBalance)}</strong> &bull; Current lifecycle: <strong>${escapeHtml(student.strLifecycleStatus)}</strong></p>
+              ${profile.bundle.payments.length ? `
+                <div class="data-table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Reference No.</th>
+                        <th>Amount</th>
+                        <th>Status</th>
+                        <th>Remarks</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${profile.bundle.payments.map((payment) => `
+                        <tr>
+                          <td><code>${escapeHtml(payment.strReferenceNo || '—')}</code></td>
+                          <td><strong>${formatPHP(payment.curAmount)}</strong></td>
+                          <td><span class="badge ${String(payment.strStatus || '').toLowerCase().includes('paid') || String(payment.strStatus || '').toLowerCase().includes('verified') ? 'badge-success' : 'badge-warning'}">${escapeHtml(payment.strStatus || '—')}</span></td>
+                          <td class="csp-wrap-cell">${escapeHtml(payment.strRemarks || '—')}</td>
+                        </tr>
+                      `).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              ` : '<p class="text-muted" style="margin:0;">No payment records yet.</p>'}
+            </div>
+
+            <div class="csp-section-card">
+              <div class="csp-section-head">Academic History &amp; Past Grades (Official Transcript Table)</div>
             ${(() => {
               const allLoads = profile.bundle.enrolledSubjects || [];
               if (!allLoads.length) {
@@ -6107,7 +6244,7 @@
                 `;
               }).join('');
               return `
-                <div class="data-table-wrap" style="margin-top:8px;">
+                <div class="data-table-wrap">
                   <table class="data-table mcl-table">
                     <thead>
                       <tr>
@@ -6127,6 +6264,7 @@
                 </div>
               `;
             })()}
+            </div>
           </div>
         </div>
       `;
