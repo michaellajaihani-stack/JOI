@@ -4955,7 +4955,21 @@
         if (!distinctTermMap.has(s.termLabel)) distinctTermMap.set(s.termLabel, []);
         distinctTermMap.get(s.termLabel).push(s);
       }
-      const distinctTerms = sortTranscriptTermEntries([...distinctTermMap.entries()], stu).map((e) => e.term);
+      const distinctTermEntries = sortTranscriptTermEntries([...distinctTermMap.entries()], stu);
+      const distinctTermsByYear = new Map();
+      for (const entry of distinctTermEntries) {
+        if (!distinctTermsByYear.has(entry.meta.yearLabel)) {
+          distinctTermsByYear.set(entry.meta.yearLabel, []);
+        }
+        distinctTermsByYear.get(entry.meta.yearLabel).push(entry.term);
+      }
+      const termSelectOptionsHtml = [...distinctTermsByYear.entries()].map(([yearLabel, terms]) => `
+        <optgroup label="${escapeHtml(yearLabel)}">
+          ${terms.map((term) => `
+            <option value="${escapeHtml(term)}" ${activeTermFilter === term ? 'selected' : ''}>${escapeHtml(term)}</option>
+          `).join('')}
+        </optgroup>
+      `).join('');
       const activeTermFilter = state.studentGradesTermFilter || 'ALL';
       const filteredGrades = activeTermFilter === 'ALL'
         ? allEnrolled
@@ -5113,9 +5127,7 @@
                   <label for="stu-grades-term-select">Academic Year / Semester</label>
                   <select id="stu-grades-term-select" onchange="window.JOIApp.setStudentGradesTermFilter(this.value)">
                     <option value="ALL" ${activeTermFilter === 'ALL' ? 'selected' : ''}>All Terms (${allEnrolled.length})</option>
-                    ${distinctTerms.map((term) => `
-                      <option value="${escapeHtml(term)}" ${activeTermFilter === term ? 'selected' : ''}>${escapeHtml(term)}</option>
-                    `).join('')}
+                    ${termSelectOptionsHtml}
                   </select>
                 </div>
               </div>
