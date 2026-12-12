@@ -210,6 +210,7 @@
     intakeErrors: {},
     intakeSavedAt: null,
     credentialUpdateBusy: false,
+    showApplicantTempPassword: false,
     verificationEmailResending: false,
     lastVerificationEmailNotice: null,
     submissionConfirmationModal: null,
@@ -4446,6 +4447,44 @@
             </div>
           </div>
 
+          <div class="panel-card app-cred-summary-card">
+            <div class="panel-header">
+              <h3>Portal Credentials Summary</h3>
+              <span class="badge ${application.hasCustomPassword ? 'badge-success' : 'badge-warning'}">${application.hasCustomPassword ? 'Custom Password Set' : 'Temporary Password Active'}</span>
+            </div>
+            <div class="panel-body">
+              <div class="app-cred-grid">
+                <div class="app-cred-item">
+                  <span class="app-cred-label">Official Student ID</span>
+                  <div class="app-cred-val">
+                    <code>${escapeHtml(student.strStudentNo || '—')}</code>
+                    <span class="app-cred-hint">(Primary Login ID)</span>
+                  </div>
+                </div>
+                <div class="app-cred-item">
+                  <span class="app-cred-label">System-Generated Username</span>
+                  <div class="app-cred-val">
+                    <code>${escapeHtml(student.strUsername || '—')}</code>
+                    <span class="app-cred-hint">(Also accepted for Login)</span>
+                  </div>
+                </div>
+                <div class="app-cred-item">
+                  <span class="app-cred-label">Temporary Password</span>
+                  <div class="app-cred-val">
+                    ${application.temporaryPassword ? `
+                      <code id="applicant-temp-pw-display" class="app-temp-pw-code">${escapeHtml(state.showApplicantTempPassword ? application.temporaryPassword : '••••••••••••')}</code>
+                      <button type="button" class="pw-toggle-inline-btn" aria-label="Toggle temporary password visibility" title="${state.showApplicantTempPassword ? 'Hide' : 'Show'} Temporary Password" onclick="window.JOIApp.toggleApplicantTempPassword()">
+                        ${renderPasswordEyeIcon(state.showApplicantTempPassword)}
+                      </button>
+                    ` : `
+                      <span class="badge badge-success">Custom Password Set</span>
+                    `}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
           ${application.emailVerified ? `
             <div class="alert-banner alert-info app-status-banner">
               <div>
@@ -4461,7 +4500,7 @@
               </div>
               <div class="panel-body">
                 <p style="margin-top:0;font-size:13px;color:#475569;">
-                  Your email is verified! You may customize your system-generated username (currently <code>${escapeHtml(student.strUsername || '—')}</code>) and set your own password below.
+                  Your email is verified! You may customize your portal username (currently <code>${escapeHtml(student.strUsername || '—')}</code>) and set your own password below. Both your Student ID and Username are accepted for sign-in.
                 </p>
                 <div class="form-grid">
                   <div class="form-field">
@@ -4470,11 +4509,21 @@
                   </div>
                   <div class="form-field">
                     <label for="verified-new-password">New Password (leave blank to keep current)</label>
-                    <input id="verified-new-password" type="password" placeholder="Minimum 8 characters" autocomplete="new-password" />
+                    <div class="pw-toggle-wrap">
+                      <input id="verified-new-password" type="password" placeholder="Minimum 8 characters" autocomplete="new-password" />
+                      <button type="button" class="pw-toggle-btn" aria-label="Toggle password visibility" aria-pressed="false" title="Show / Hide Password" onclick="window.JOIApp.toggleFieldPassword('verified-new-password', this)">
+                        ${renderPasswordEyeIcon(false)}
+                      </button>
+                    </div>
                   </div>
                   <div class="form-field">
                     <label for="verified-confirm-password">Confirm New Password</label>
-                    <input id="verified-confirm-password" type="password" placeholder="Re-enter new password" autocomplete="new-password" />
+                    <div class="pw-toggle-wrap">
+                      <input id="verified-confirm-password" type="password" placeholder="Re-enter new password" autocomplete="new-password" />
+                      <button type="button" class="pw-toggle-btn" aria-label="Toggle password visibility" aria-pressed="false" title="Show / Hide Password" onclick="window.JOIApp.toggleFieldPassword('verified-confirm-password', this)">
+                        ${renderPasswordEyeIcon(false)}
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div style="margin-top:12px;">
@@ -8155,6 +8204,10 @@
     saveIntakeApplication() {
       persistIntakeDraft(true);
     },
+    toggleApplicantTempPassword() {
+      state.showApplicantTempPassword = !state.showApplicantTempPassword;
+      render();
+    },
     async updateVerifiedCredentials() {
       if (state.credentialUpdateBusy) return;
       const newUsername = String(document.getElementById('verified-new-username')?.value || '').trim();
@@ -8175,8 +8228,9 @@
           method: 'POST',
           body: JSON.stringify({ newUsername, newPassword })
         });
-        if (state.applicantStatus?.student && res.username) {
-          state.applicantStatus.student.strUsername = res.username;
+        if (state.applicantStatus) {
+          state.applicantStatus = await apiFetch('/api/applicant/status');
+          state.showApplicantTempPassword = false;
         }
         if (state.studentBundle?.student && res.username) {
           state.studentBundle.student.strUsername = res.username;

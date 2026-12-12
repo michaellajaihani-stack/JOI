@@ -310,6 +310,50 @@ function getVerificationSecret() {
   return process.env.EMAIL_VERIFICATION_SECRET || SUPABASE_SERVICE_ROLE_KEY || 'joi-email-verify-fallback';
 }
 
+function getTempPasswordCipherKey() {
+  return crypto.createHash('sha256').update(String(getVerificationSecret())).digest();
+}
+
+function encryptTemporaryPassword(plainText) {
+  const value = String(plainText || '');
+  if (!value) return null;
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', getTempPasswordCipherKey(), iv);
+  const encrypted = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString('base64url')}.${tag.toString('base64url')}.${encrypted.toString('base64url')}`;
+}
+
+function decryptTemporaryPassword(token) {
+  const raw = String(token || '').trim();
+  if (!raw) return null;
+  const parts = raw.split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const iv = Buffer.from(parts[0], 'base64url');
+    const tag = Buffer.from(parts[1], 'base64url');
+    const data = Buffer.from(parts[2], 'base64url');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', getTempPasswordCipherKey(), iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
+async function getApplicantTemporaryPassword(student, authUserId) {
+  if (!student || Number(student.ysnMustChangePassword) !== 1 || !authUserId) {
+    return null;
+  }
+  try {
+    const { data, error } = await supabase.auth.admin.getUserById(authUserId);
+    if (error || !data?.user?.user_metadata?.temp_password_enc) return null;
+    return decryptTemporaryPassword(data.user.user_metadata.temp_password_enc);
+  } catch {
+    return null;
+  }
+}
+
 function createEmailVerificationToken({ studentId = null, applicationId = null, studentNo = '', email, applicationReference }) {
   const payload = {
     studentId: studentId ? Number(studentId) : null,
@@ -2436,7 +2480,8 @@ async function createApplicant(body, req = null) {
     student_no: studentNo,
     username: normalizedUsername,
     application_reference: applicationReference,
-    email_verified: false
+    email_verified: false,
+    ...(generatedCredentials ? { temp_password_enc: encryptTemporaryPassword(effectivePassword) } : {})
   };
 
   let authUser = null;
@@ -2917,6 +2962,7 @@ const server = http.createServer(async (req, res) => {
           throw new HttpError(400, 'New password must be at least 8 characters long.');
         }
         updates.ysnMustChangePassword = 0;
+        metaUpdates.temp_password_enc = null;
       }
 
       if (newPassword || Object.keys(metaUpdates).length > 0) {
@@ -2971,11 +3017,13 @@ const server = http.createServer(async (req, res) => {
         supabase.from('tblLINKStudent_Course').select('lngCourseID').eq('lngStudentID', principal.student.lngStudentID).limit(1)
       );
       const course = links[0] ? await one('tblCourseList', 'lngCourseID', links[0].lngCourseID) : null;
+      const tempPass = await getApplicantTemporaryPassword(principal.student, principal.userId);
       await sendApplicantVerificationEmail({
         req,
         student: principal.student,
         application,
-        course
+        course,
+        temporaryPassword: tempPass || ''
       });
       return sendJson(res, 200, {
         sent: true,
@@ -2989,7 +3037,7 @@ const server = http.createServer(async (req, res) => {
         supabase.from('tblAdmissions').select('*').eq('lngStudentID', principal.student.lngStudentID).maybeSingle()
       );
       if (!application) throw new HttpError(404, 'Application record not found.');
-      const [links, documentRows, emailVerified] = await Promise.all([
+      const [links, documentRows, emailVerified, temporaryPassword] = await Promise.all([
         query(supabase.from('tblLINKStudent_Course').select('lngCourseID').eq('lngStudentID', principal.student.lngStudentID).limit(1)),
         query(
           supabase.from('tblAdmissionDocuments')
@@ -2997,10 +3045,12 @@ const server = http.createServer(async (req, res) => {
             .eq('lngStudentID', principal.student.lngStudentID)
             .order('intSubmissionVersion', { ascending: false })
         ),
-        isApplicantEmailVerified(application, principal.userId)
+        isApplicantEmailVerified(application, principal.userId),
+        getApplicantTemporaryPassword(principal.student, principal.userId)
       ]);
       const course = links[0] ? await one('tblCourseList', 'lngCourseID', links[0].lngCourseID) : null;
       const documents = await withStudentDocumentUrls(documentRows);
+      const hasCustomPassword = Number(principal.student.ysnMustChangePassword) !== 1 || !temporaryPassword;
       return sendJson(res, 200, {
         application: {
           strApplicationReference: application.strApplicationReference,
@@ -3009,7 +3059,9 @@ const server = http.createServer(async (req, res) => {
           jsonCorrectionRequirements: application.jsonCorrectionRequirements,
           dtmSubmitted: application.dtmSubmitted,
           dtmReviewed: application.dtmReviewed,
-          emailVerified
+          emailVerified,
+          temporaryPassword: hasCustomPassword ? null : temporaryPassword,
+          hasCustomPassword
         },
         student: {
           ...cleanStudent(principal.student),
