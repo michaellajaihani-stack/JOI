@@ -2113,17 +2113,91 @@ async function forgotPassword(req, res) {
 
   const target = await findRecoveryTargetByEmail(normalizedEmail);
   const recoveryEmail = target?.targetAuthEmail || normalizedEmail;
-  const { error } = await authClient.auth.resetPasswordForEmail(recoveryEmail, {
-    redirectTo: safeRedirectTo
-  });
-  if (error) {
-    console.error(`[AUTH] Supabase resetPasswordForEmail failed for ${recoveryEmail}:`, error.message);
+  const isLocalhost = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(baseUrl);
+
+  let emailSent = false;
+  let emailError = null;
+  let localResetUrl = null;
+
+  const generateRecoveryUrl = async () => {
+    const { data: linkData, error: linkErr } = await supabase.auth.admin.generateLink({
+      type: 'recovery',
+      email: recoveryEmail,
+      options: { redirectTo: safeRedirectTo }
+    });
+    if (linkErr || !linkData?.properties?.hashed_token) {
+      if (linkErr) console.warn(`[AUTH] generateLink(recovery) skipped for ${recoveryEmail}:`, linkErr.message);
+      return null;
+    }
+    return `${safeRedirectTo}/?token_hash=${encodeURIComponent(linkData.properties.hashed_token)}&type=recovery`;
+  };
+
+  if (isEmailConfigured()) {
+    const resetUrl = await generateRecoveryUrl();
+    if (resetUrl) {
+      const subject = 'Jewel of Intellect Academy – Reset Your Password';
+      const html = `
+        <div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;color:#0f172a;line-height:1.6;">
+          <div style="background:#061c3d;color:#ffffff;padding:20px 24px;border-bottom:4px solid #d4af37;border-radius:8px 8px 0 0;">
+            <h2 style="margin:0;font-size:20px;">Jewel of Intellect Academy</h2>
+            <p style="margin:4px 0 0;font-size:13px;color:#cbd5e1;">Account Password Recovery</p>
+          </div>
+          <div style="padding:24px;border:1px solid #e2e8f0;border-top:none;border-radius:0 0 8px 8px;background:#ffffff;">
+            <p style="margin-top:0;">We received a request to reset the password for your Jewel of Intellect Academy account (<strong>${escapeHtmlText(normalizedEmail)}</strong>).</p>
+            <p style="margin:22px 0;text-align:center;">
+              <a href="${escapeHtmlText(resetUrl)}" style="display:inline-block;background:#061c3d;color:#ffffff;text-decoration:none;font-weight:700;padding:12px 28px;border-radius:6px;">
+                Reset My Password
+              </a>
+            </p>
+            <p style="font-size:12.5px;color:#475569;">If the button above does not work, copy and paste this link into your browser:<br/>
+              <a href="${escapeHtmlText(resetUrl)}" style="color:#1e3a8a;word-break:break-all;">${escapeHtmlText(resetUrl)}</a>
+            </p>
+            <p style="font-size:12px;color:#64748b;">If you did not request a password reset, you may safely ignore this email.</p>
+          </div>
+        </div>
+      `;
+      const text = [
+        `We received a request to reset the password for your Jewel of Intellect Academy account (${normalizedEmail}).`,
+        '',
+        'Click the link below to reset your password:',
+        resetUrl
+      ].join('\n');
+      try {
+        await sendEmail(normalizedEmail, subject, html, text);
+        emailSent = true;
+      } catch (err) {
+        emailError = err.message || 'Could not send password reset email.';
+        console.error(`[AUTH] SMTP/Resend password reset failed for ${normalizedEmail}:`, emailError);
+      }
+    }
+  } else {
+    const { error } = await authClient.auth.resetPasswordForEmail(recoveryEmail, {
+      redirectTo: safeRedirectTo
+    });
+    if (!error) {
+      emailSent = true;
+    } else {
+      emailError = error.message || 'Supabase built-in email rate limit exceeded.';
+      console.error(`[AUTH] Supabase resetPasswordForEmail failed for ${recoveryEmail}:`, emailError);
+    }
+    if (isLocalhost) {
+      localResetUrl = await generateRecoveryUrl();
+      if (localResetUrl) {
+        console.log(`[AUTH] Local password recovery link for ${normalizedEmail}: ${localResetUrl}`);
+      }
+    }
   }
 
   return sendJson(res, 200, {
-    sent: true,
+    sent: emailSent,
     email: normalizedEmail,
-    message: `If an account exists for ${normalizedEmail}, a password reset link has been sent. Please check your inbox or spam folder.`
+    emailError,
+    ...(localResetUrl ? { localResetUrl } : {}),
+    message: emailSent
+      ? `If an account exists for ${normalizedEmail}, a password reset link has been sent. Please check your inbox or spam folder.`
+      : (localResetUrl
+        ? `Supabase's free built-in mailer could not deliver the email (${emailError || 'rate limit'}). Configure Gmail SMTP in J.O.I/.env for direct inbox delivery, or click Reset Password Now below.`
+        : `Could not send password reset email (${emailError || 'email provider not configured'}). Configure Gmail SMTP in J.O.I/.env to enable real email delivery.`)
   });
 }
 

@@ -1063,6 +1063,8 @@
       });
       modal.submitting = false;
       modal.sentEmail = email;
+      modal.localResetUrl = res.localResetUrl || '';
+      modal.emailError = res.emailError || '';
       modal.confirmationMessage =
         res.message ||
         `If an account exists for ${email}, a password reset link has been sent. Please check your inbox or spam folder.`;
@@ -3646,14 +3648,24 @@
           <div class="auth-modal-divider"></div>
 
           ${m.confirmationMessage ? `
-            <div class="auth-status-banner auth-status-success" role="status" style="margin-top:4px;">
+            <div class="auth-status-banner ${m.emailError && !m.localResetUrl ? 'auth-status-error' : 'auth-status-success'}" role="status" style="margin-top:4px;">
               <span>${escapeHtml(m.confirmationMessage)}</span>
             </div>
             <p class="auth-reset-helper">
               Open the reset link in your email to create a new password. If you do not see the email within a few minutes, check your spam or junk folder.
             </p>
-            <div class="auth-reset-actions">
-              <button type="button" class="auth-action-btn auth-action-btn-wide" onclick="window.JOIApp.closeForgotPassword()">
+            <div class="auth-reset-actions" style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;">
+              ${m.sentEmail ? `
+                <a href="${escapeHtml(getWebmailProviderInfo(m.sentEmail).url)}" target="_blank" rel="noopener noreferrer" class="auth-secondary-btn" style="text-decoration:none;display:inline-flex;align-items:center;">
+                  ${escapeHtml(getWebmailProviderInfo(m.sentEmail).label)} &rarr;
+                </a>
+              ` : ''}
+              ${m.localResetUrl ? `
+                <a href="${escapeHtml(m.localResetUrl)}" class="auth-action-btn auth-action-btn-wide" style="text-decoration:none;display:inline-flex;align-items:center;justify-content:center;">
+                  Reset Password Now
+                </a>
+              ` : ''}
+              <button type="button" class="auth-secondary-btn" onclick="window.JOIApp.closeForgotPassword()">
                 Back to Sign In
               </button>
             </div>
