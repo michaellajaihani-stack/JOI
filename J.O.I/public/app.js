@@ -3565,7 +3565,7 @@
     return `
       <section class="campus-stage auth-tint">
         <div class="stage-content">
-          <h1 class="auth-module-heading">School Access Module</h1>
+          <h1 class="auth-module-heading">Faculty Access Module</h1>
 
           <div class="auth-card">
             <div class="auth-card-title">Verified Staff Authentication</div>
