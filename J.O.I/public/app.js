@@ -3504,14 +3504,14 @@
             ${renderAuthNoticeBanner()}
 
             <div class="auth-field-group">
-              <label class="auth-field-label" for="stu-id-input">Student ID or Username:</label>
+              <label class="auth-field-label" for="stu-id-input">Student ID:</label>
               <div class="auth-input-wrap">
                 <input
                   id="stu-id-input"
                   type="text"
                   class="auth-input"
                   value="${escapeHtml(state.authInput.identifier)}"
-                  placeholder="e.g. 20260004 or username"
+                  placeholder="e.g. 20260004"
                   oninput="window.JOIApp.setAuthField('identifier', this.value)"
                   autocomplete="username"
                   autofocus
