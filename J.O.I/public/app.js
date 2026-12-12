@@ -5768,16 +5768,6 @@
       ].filter(Boolean).join(' • ');
 
       tabContent = `
-        <div class="alert-banner ${isLocked ? 'alert-inc' : 'alert-info'} app-status-banner">
-          <div>
-            <strong>Profile Integrity Enforcement:</strong>
-            ${isLocked
-              ? 'As a returning student, your core personal profile fields in <code>tblStudentInformation</code> are <strong>READ-ONLY</strong> to prevent unauthorized record alteration. Contact the Office of the University Registrar for official name or legal data amendments.'
-              : 'Your student profile is maintained by the Office of the University Registrar.'}
-          </div>
-          <span class="badge ${isLocked ? 'badge-warning' : 'badge-info'}">${isLocked ? 'Profile Locked' : 'Official Record'}</span>
-        </div>
-
         <div class="panel-card">
           <div class="panel-header">
             <h3>Master Student Record</h3>
