@@ -2348,6 +2348,18 @@ body {
   color: #94a3b8;
 }
 
+.transcript-year-row td {
+  background: linear-gradient(90deg, #051938 0%, #0f3161 100%) !important;
+  color: #ffffff !important;
+  font-weight: 800;
+  font-size: 12.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 9px 14px !important;
+  border-left: 4px solid var(--joi-gold);
+  border-top: 2px solid #051938;
+}
+
 .df-subject-pills {
   display: flex;
   flex-wrap: wrap;

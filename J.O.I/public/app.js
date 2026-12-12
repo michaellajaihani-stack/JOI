@@ -4673,6 +4673,71 @@
     `;
   }
 
+  function parseAcademicTermMeta(termLabel, list, student) {
+    const rawTerm = String(termLabel || '').trim();
+    const ayMatch = rawTerm.match(/AY\s*(\d{4})\s*-\s*(\d{4})/i) || rawTerm.match(/(\d{4})\s*-\s*(\d{4})/);
+    const ayStart = ayMatch ? Number(ayMatch[1]) : null;
+    let semOrder = 9;
+    if (/1st\s+sem/i.test(rawTerm)) semOrder = 1;
+    else if (/2nd\s+sem/i.test(rawTerm)) semOrder = 2;
+    else if (/summer|midyear|3rd\s+sem/i.test(rawTerm)) semOrder = 3;
+
+    let yearNum = null;
+    const explicitItem = (list || []).find((item) => Number.isInteger(Number(item?.intYearLevel)) && Number(item.intYearLevel) >= 1 && Number(item.intYearLevel) <= 6);
+    if (explicitItem) {
+      yearNum = Number(explicitItem.intYearLevel);
+    }
+
+    if (!yearNum && ayStart !== null) {
+      const sno = String(student?.strStudentNo || '').trim();
+      if (/^20\d{6}$/.test(sno)) {
+        const entryYear = Number(sno.slice(0, 4));
+        const computed = (ayStart - entryYear) + 1;
+        if (computed >= 1 && computed <= 6) {
+          yearNum = computed;
+        }
+      }
+    }
+
+    if (!yearNum && Array.isArray(list)) {
+      for (const item of list) {
+        const code = String(item?.strSubjectCode || '').trim();
+        const currMatch = code.match(/-([1-6])[1-3]-/);
+        if (currMatch) {
+          yearNum = Number(currMatch[1]);
+          break;
+        }
+      }
+    }
+
+    if (!yearNum) {
+      yearNum = Math.max(1, Math.min(6, Number(student?.intYearLevel) || 1));
+    }
+
+    const ordinalMap = { 1: '1ST YEAR', 2: '2ND YEAR', 3: '3RD YEAR', 4: '4TH YEAR', 5: '5TH YEAR', 6: '6TH YEAR' };
+    return {
+      ayStart: ayStart !== null ? ayStart : 9999,
+      semOrder,
+      yearNum,
+      yearLabel: ordinalMap[yearNum] || `${yearNum}TH YEAR`
+    };
+  }
+
+  function sortTranscriptTermEntries(entries, student) {
+    return entries
+      .map(([term, list]) => ({
+        term,
+        list,
+        meta: parseAcademicTermMeta(term, list, student)
+      }))
+      .sort((a, b) => {
+        if (a.meta.ayStart !== b.meta.ayStart) return a.meta.ayStart - b.meta.ayStart;
+        if (a.meta.semOrder !== b.meta.semOrder) return a.meta.semOrder - b.meta.semOrder;
+        if (a.meta.yearNum !== b.meta.yearNum) return a.meta.yearNum - b.meta.yearNum;
+        return String(a.term).localeCompare(String(b.term), 'en', { sensitivity: 'base', numeric: true });
+      });
+  }
+
   // =========================================================================
   // VIEW 6: STUDENT & APPLICANT PORTAL WORKSPACE
   // =========================================================================
@@ -4884,7 +4949,13 @@
         resolved: resolveOfficialGrade(s)
       }));
 
-      const distinctTerms = [...new Set(allEnrolled.map((s) => s.termLabel).filter(Boolean))];
+      const distinctTermMap = new Map();
+      for (const s of allEnrolled) {
+        if (!s.termLabel) continue;
+        if (!distinctTermMap.has(s.termLabel)) distinctTermMap.set(s.termLabel, []);
+        distinctTermMap.get(s.termLabel).push(s);
+      }
+      const distinctTerms = sortTranscriptTermEntries([...distinctTermMap.entries()], stu).map((e) => e.term);
       const activeTermFilter = state.studentGradesTermFilter || 'ALL';
       const filteredGrades = activeTermFilter === 'ALL'
         ? allEnrolled
@@ -4939,8 +5010,10 @@
         groupedTerms.get(s.termLabel).push(s);
       }
 
+      const sortedTermEntries = sortTranscriptTermEntries([...groupedTerms.entries()], stu);
       let rowCounter = 1;
-      const termGroupsHtml = [...groupedTerms.entries()].map(([term, list]) => {
+      let lastYearLabel = null;
+      const termGroupsHtml = sortedTermEntries.map(({ term, list, meta }) => {
         const sorted = list.slice().sort((a, bItem) => {
           const c = String(a.strSubjectCode || '').localeCompare(String(bItem.strSubjectCode || ''), 'en', { sensitivity: 'base', numeric: true });
           return c !== 0 ? c : String(a.strSectionName || '').localeCompare(String(bItem.strSectionName || ''), 'en', { sensitivity: 'base', numeric: true });
@@ -4958,6 +5031,11 @@
           }
         }
         const termGwa = termGradedUnits > 0 ? (termWeightedSum / termGradedUnits).toFixed(2) : '—';
+
+        const yearHeaderHtml = meta.yearLabel !== lastYearLabel
+          ? `<tr class="transcript-year-row"><td colspan="8">${escapeHtml(meta.yearLabel)}</td></tr>`
+          : '';
+        lastYearLabel = meta.yearLabel;
 
         const rowsHtml = sorted.map((s) => {
           const rowNum = rowCounter++;
@@ -4985,6 +5063,7 @@
         }).join('');
 
         return `
+          ${yearHeaderHtml}
           <tr class="mcl-gender-row">
             <td colspan="8">${escapeHtml(formatTermHeading(term))} (${sorted.length} ${sorted.length === 1 ? 'subject' : 'subjects'})</td>
           </tr>
@@ -5989,7 +6068,9 @@
                 if (!byTerm.has(term)) byTerm.set(term, []);
                 byTerm.get(term).push(load);
               }
-              const termBlocks = [...byTerm.entries()].map(([term, list]) => {
+              const sortedTermEntries = sortTranscriptTermEntries([...byTerm.entries()], student);
+              let lastYearLabel = null;
+              const termBlocks = sortedTermEntries.map(({ term, list, meta }) => {
                 let units = 0;
                 let wSum = 0;
                 let gradedUnits = 0;
@@ -6003,7 +6084,12 @@
                   }
                 }
                 const gwa = gradedUnits > 0 ? (wSum / gradedUnits).toFixed(2) : '—';
+                const yearHeaderHtml = meta.yearLabel !== lastYearLabel
+                  ? `<tr class="transcript-year-row"><td colspan="7">${escapeHtml(meta.yearLabel)}</td></tr>`
+                  : '';
+                lastYearLabel = meta.yearLabel;
                 return `
+                  ${yearHeaderHtml}
                   <tr class="mcl-gender-row">
                     <td colspan="7">${escapeHtml(term.toUpperCase())} (${list.length} ${list.length === 1 ? 'subject' : 'subjects'} &bull; ${units} units &bull; Term GWA: ${gwa})</td>
                   </tr>
