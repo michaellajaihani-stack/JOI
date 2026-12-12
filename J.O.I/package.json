@@ -7,7 +7,9 @@
     "start": "node server.js",
     "migrate:sqlite": "node migrate-sqlite-to-supabase.js",
     "seed:staff": "node seed-staff-samples.js",
-    "seed:students": "node seed-synthetic-students.js"
+    "seed:students": "node seed-synthetic-students.js",
+    "seed:history": "node seed-historical-academic-records.js",
+    "sync:curriculum": "node sync-curriculum-catalog.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",

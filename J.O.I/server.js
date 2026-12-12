@@ -100,15 +100,15 @@ function sendJson(res, status, data) {
 }
 
 function decodePaymentReceipt(dataUrl, fileName) {
-  const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(String(dataUrl || ''));
+  const match = /^data:(image\/(?:png|jpeg|webp)|application\/pdf);base64,([A-Za-z0-9+/]+={0,2})$/.exec(String(dataUrl || ''));
   if (!match) {
-    throw new HttpError(400, 'Attach a PNG, JPG, or WebP receipt image.');
+    throw new HttpError(400, 'Attach a PNG, JPG, WebP, or PDF receipt file.');
   }
 
   const [, contentType, encoded] = match;
   const buffer = Buffer.from(encoded, 'base64');
   if (!buffer.length || buffer.length > MAX_PAYMENT_RECEIPT_BYTES) {
-    throw new HttpError(400, 'Receipt image must be smaller than 3 MB.');
+    throw new HttpError(400, 'Receipt file must be smaller than 3 MB.');
   }
 
   const isPng = contentType === 'image/png' && buffer.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'));
@@ -116,8 +116,10 @@ function decodePaymentReceipt(dataUrl, fileName) {
   const isWebp = contentType === 'image/webp'
     && buffer.toString('ascii', 0, 4) === 'RIFF'
     && buffer.toString('ascii', 8, 12) === 'WEBP';
-  if (!isPng && !isJpeg && !isWebp) {
-    throw new HttpError(400, 'The uploaded file does not match its image type.');
+  const isPdf = contentType === 'application/pdf'
+    && buffer.subarray(0, 1024).indexOf(Buffer.from('%PDF-', 'ascii')) !== -1;
+  if (!isPng && !isJpeg && !isWebp && !isPdf) {
+    throw new HttpError(400, 'The uploaded receipt file does not match its declared file type.');
   }
 
   const safeFileName = path.basename(String(fileName || 'receipt').replace(/\\/g, '/'))
@@ -207,14 +209,23 @@ async function updateOne(table, idColumn, id, patch) {
 }
 
 async function ensurePaymentReceiptBucket() {
+  const allowedMimeTypes = ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'];
   const { data: buckets, error: listError } = await supabase.storage.listBuckets();
   if (listError) throw listError;
-  if (buckets.some((bucket) => bucket.name === PAYMENT_RECEIPT_BUCKET)) return;
+  if (buckets.some((bucket) => bucket.name === PAYMENT_RECEIPT_BUCKET)) {
+    const { error } = await supabase.storage.updateBucket(PAYMENT_RECEIPT_BUCKET, {
+      public: false,
+      fileSizeLimit: MAX_PAYMENT_RECEIPT_BYTES,
+      allowedMimeTypes
+    });
+    if (error) throw error;
+    return;
+  }
 
   const { error: createError } = await supabase.storage.createBucket(PAYMENT_RECEIPT_BUCKET, {
     public: false,
     fileSizeLimit: MAX_PAYMENT_RECEIPT_BYTES,
-    allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp']
+    allowedMimeTypes
   });
   if (!createError) return;
 
@@ -299,17 +310,53 @@ function getVerificationSecret() {
   return process.env.EMAIL_VERIFICATION_SECRET || SUPABASE_SERVICE_ROLE_KEY || 'joi-email-verify-fallback';
 }
 
-function createEmailVerificationToken({ studentId, applicationId, email, applicationReference }) {
+function createEmailVerificationToken({ studentId = null, applicationId = null, studentNo = '', email, applicationReference }) {
   const payload = {
-    studentId: Number(studentId),
-    applicationId: Number(applicationId),
+    studentId: studentId ? Number(studentId) : null,
+    applicationId: applicationId ? Number(applicationId) : null,
+    studentNo: String(studentNo || '').trim(),
     email: String(email || '').trim().toLowerCase(),
-    applicationReference: String(applicationReference || ''),
+    applicationReference: String(applicationReference || '').trim(),
     exp: Date.now() + 72 * 60 * 60 * 1000
   };
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const sig = crypto.createHmac('sha256', getVerificationSecret()).update(encoded).digest('base64url');
   return `${encoded}.${sig}`;
+}
+
+function createApplicantUploadToken({ studentId, applicationId }) {
+  const payload = {
+    purpose: 'applicant-upload',
+    studentId: Number(studentId),
+    applicationId: Number(applicationId),
+    exp: Date.now() + 15 * 60 * 1000
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', getVerificationSecret()).update(encoded).digest('base64url');
+  return `joi_upload.${encoded}.${sig}`;
+}
+
+function verifyApplicantUploadToken(rawToken) {
+  const token = String(rawToken || '').trim();
+  if (!token.startsWith('joi_upload.')) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [, encoded, sig] = parts;
+  const expectedSig = crypto.createHmac('sha256', getVerificationSecret()).update(encoded).digest('base64url');
+  const sigBuf = Buffer.from(sig);
+  const expectedBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return null;
+  }
+  try {
+    const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+    if (payload.purpose !== 'applicant-upload' || !payload.exp || Date.now() > Number(payload.exp)) {
+      return null;
+    }
+    return payload;
+  } catch {
+    return null;
+  }
 }
 
 function verifyEmailVerificationToken(token) {
@@ -400,18 +447,21 @@ async function sendEmail(to, subject, html, text = '') {
 async function sendApplicantVerificationEmail({ req, student, application, course }) {
   const recipient = String(student['hypE-mailAddress'] || student.strAuthEmail || '').trim();
   const fullName = [student.strFirstName, student.strLastName].filter(Boolean).join(' ').trim() || 'Applicant';
+  const studentNo = String(student.strStudentNo || '').trim();
+  const username = String(student.strUsername || '').trim();
   const programLabel = course
     ? `${course.strCourseCode} — ${course.strCourseDescription}`
     : (student.strCourseCode ? `${student.strCourseCode}${student.strCourseDescription ? ` — ${student.strCourseDescription}` : ''}` : 'Selected Degree Program');
   const token = createEmailVerificationToken({
     studentId: student.lngStudentID,
     applicationId: application.lngApplicationID,
+    studentNo,
     email: recipient,
     applicationReference: application.strApplicationReference
   });
   const baseUrl = getRequestBaseUrl(req);
   const verifyUrl = `${baseUrl}/api/verify-email?token=${encodeURIComponent(token)}`;
-  const subject = 'Jewel of Intellect Academy – Application Received & Under Review';
+  const subject = 'Jewel of Intellect Academy – Verify My Account & Student Login Credentials';
   const html = `
     <div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;color:#0f172a;line-height:1.6;">
       <div style="background:#061c3d;color:#ffffff;padding:20px 24px;border-bottom:4px solid #d4af37;border-radius:8px 8px 0 0;">
@@ -420,15 +470,20 @@ async function sendApplicantVerificationEmail({ req, student, application, cours
       </div>
       <div style="padding:24px;border:1px solid #e2e8f0;border-top:none;border-radius:0 0 8px 8px;background:#ffffff;">
         <p style="margin-top:0;">Dear <strong>${escapeHtmlText(fullName)}</strong>,</p>
-        <p>Thank you for choosing Jewel of Intellect! Your application has been received and <strong>Your application is being reviewed</strong> by our admissions team.</p>
-        <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:14px 16px;margin:18px 0;">
+        <p>Thank you for choosing <strong>JEWEL OF INTELLECT!</strong> Your application has been successfully submitted and is now under review. Please wait for further updates.</p>
+        <div style="background:#f8fafc;border:1px solid #cbd5e1;border-left:4px solid #061c3d;border-radius:8px;padding:16px;margin:18px 0;">
+          <p style="margin:0 0 10px;font-size:12px;font-weight:700;text-transform:uppercase;color:#475569;letter-spacing:0.04em;">Account &amp; Sign-In Credentials Summary</p>
+          <p style="margin:0 0 6px;"><strong>Assigned Student ID (Primary Sign-In ID):</strong> <code style="background:#e2e8f0;padding:2px 8px;border-radius:4px;font-size:14px;font-weight:700;color:#061c3d;">${escapeHtmlText(studentNo)}</code></p>
+          <p style="margin:0 0 6px;"><strong>Registered Username (Also accepted for Login):</strong> <code style="background:#e2e8f0;padding:2px 8px;border-radius:4px;font-size:14px;font-weight:700;color:#061c3d;">${escapeHtmlText(username)}</code></p>
+          <p style="margin:0 0 6px;"><strong>Password:</strong> <em>The password you created during registration (kept private for your security)</em></p>
           <p style="margin:0 0 6px;"><strong>Application Reference ID:</strong> <code>${escapeHtmlText(application.strApplicationReference)}</code></p>
           <p style="margin:0;"><strong>Selected Degree Program:</strong> ${escapeHtmlText(programLabel)}</p>
+          <p style="margin:10px 0 0;font-size:12.5px;color:#475569;">You can sign in to the Student Portal using <strong>either your 8-digit Student ID (${escapeHtmlText(studentNo)}) or your Username (${escapeHtmlText(username)})</strong> along with your created password.</p>
         </div>
-        <p>Please verify your email address by clicking the link below so we can notify you once your requirements have been verified and your application status is updated:</p>
+        <p>Please verify that this email address belongs to you by clicking the <strong>Verify My Account</strong> button below:</p>
         <p style="margin:22px 0;text-align:center;">
-          <a href="${escapeHtmlText(verifyUrl)}" style="display:inline-block;background:#061c3d;color:#ffffff;text-decoration:none;font-weight:700;padding:12px 24px;border-radius:6px;">
-            Verify Email Address
+          <a href="${escapeHtmlText(verifyUrl)}" style="display:inline-block;background:#061c3d;color:#ffffff;text-decoration:none;font-weight:700;padding:12px 28px;border-radius:6px;">
+            Verify My Account
           </a>
         </p>
         <p style="font-size:12.5px;color:#475569;">If the button above does not work, copy and paste this link into your browser:<br/>
@@ -442,18 +497,37 @@ async function sendApplicantVerificationEmail({ req, student, application, cours
   const text = [
     `Dear ${fullName},`,
     '',
-    'Thank you for choosing Jewel of Intellect!',
-    'Your application has been received and Your application is being reviewed by our admissions team.',
+    'Thank you for choosing JEWEL OF INTELLECT!',
+    'Your application has been successfully submitted and is now under review. Please wait for further updates.',
     '',
+    'ACCOUNT & SIGN-IN CREDENTIALS SUMMARY',
+    `Assigned Student ID (Primary Sign-In ID): ${studentNo}`,
+    `Registered Username (Also accepted for Login): ${username}`,
+    'Password: The password you created during registration (kept private for your security)',
     `Application Reference ID: ${application.strApplicationReference}`,
     `Selected Degree Program: ${programLabel}`,
     '',
-    'Please click the link below to verify your email address:',
+    `You may sign in using either your 8-digit Student ID (${studentNo}) or your chosen Username (${username}) along with your created password.`,
+    '',
+    'Please click the link below to Verify My Account:',
     verifyUrl
   ].join('\n');
 
-  await sendEmail(recipient, subject, html, text);
-  return { sent: true };
+  if (isEmailConfigured()) {
+    await sendEmail(recipient, subject, html, text);
+    return { sent: true, provider: hasSmtpConfig() ? 'smtp' : 'resend', verifyUrl };
+  }
+
+  const { error: resendErr } = await authClient.auth.resend({
+    type: 'signup',
+    email: recipient,
+    options: { emailRedirectTo: verifyUrl }
+  });
+  if (resendErr) {
+    throw new HttpError(502, `Verification email could not be sent via Supabase Auth: ${resendErr.message}. ${sendEmailConfigHint()}`);
+  }
+  console.log(`[EMAIL] Sent Supabase Auth verification email to ${recipient}`);
+  return { sent: true, provider: 'supabase-auth', verifyUrl };
 }
 
 async function isApplicantEmailVerified(application, authUserId) {
@@ -483,6 +557,7 @@ async function markApplicantEmailVerified(application, student) {
     const { data: userData } = await supabase.auth.admin.getUserById(targetUserId);
     const existingMeta = userData?.user?.user_metadata || {};
     await supabase.auth.admin.updateUserById(targetUserId, {
+      email_confirm: true,
       user_metadata: {
         ...existingMeta,
         email_verified: true,
@@ -504,10 +579,14 @@ async function markApplicantEmailVerified(application, student) {
   });
 }
 
-function renderEmailVerificationHtml({ success, title, message, applicationReference, baseUrl }) {
+function renderEmailVerificationHtml({ success, title, message, applicationReference, studentNo, username, baseUrl }) {
   const accent = success ? '#157347' : '#b02a37';
   const badgeBg = success ? '#d1e7dd' : '#f8d7da';
-  const badgeLabel = success ? 'Email Verified' : 'Verification Issue';
+  const badgeLabel = success ? 'Account Email Verified' : 'Verification Issue';
+  const loginHref = success
+    ? `${(baseUrl || '').replace(/\/+$/, '')}/?verified=1${studentNo ? `&studentNo=${encodeURIComponent(studentNo)}` : ''}`
+    : (baseUrl || '/');
+  const ctaLabel = success ? 'Proceed to Student Login' : 'Return to JOI Portal';
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -516,7 +595,7 @@ function renderEmailVerificationHtml({ success, title, message, applicationRefer
   <title>${escapeHtmlText(title)} — Jewel of Intellect Academy</title>
 </head>
 <body style="margin:0;font-family:Arial,Helvetica,sans-serif;background:#f1f5f9;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px;">
-  <div style="max-width:520px;width:100%;background:#ffffff;border-radius:12px;overflow:hidden;box-shadow:0 12px 32px rgba(6,28,61,0.14);border:1px solid #cbd5e1;">
+  <div style="max-width:540px;width:100%;background:#ffffff;border-radius:12px;overflow:hidden;box-shadow:0 12px 32px rgba(6,28,61,0.14);border:1px solid #cbd5e1;">
     <div style="background:#061c3d;color:#ffffff;padding:20px 24px;border-bottom:4px solid #d4af37;">
       <h1 style="margin:0;font-size:20px;">Jewel of Intellect Academy</h1>
       <p style="margin:4px 0 0;font-size:13px;color:#cbd5e1;">Online Admissions Portal</p>
@@ -524,9 +603,15 @@ function renderEmailVerificationHtml({ success, title, message, applicationRefer
     <div style="padding:26px 24px;">
       <span style="display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;background:${badgeBg};color:${accent};margin-bottom:12px;">${badgeLabel}</span>
       <h2 style="margin:0 0 10px;font-size:20px;color:#061c3d;">${escapeHtmlText(title)}</h2>
-      <p style="margin:0 0 14px;line-height:1.6;color:#334155;">${escapeHtmlText(message)}</p>
-      ${applicationReference ? `<p style="margin:0 0 18px;font-size:13.5px;background:#f8fafc;border:1px solid #e2e8f0;padding:10px 12px;border-radius:8px;"><strong>Application Reference:</strong> <code>${escapeHtmlText(applicationReference)}</code></p>` : ''}
-      <a href="${escapeHtmlText(baseUrl || '/')}" style="display:inline-block;background:#061c3d;color:#ffffff;text-decoration:none;font-weight:700;padding:10px 20px;border-radius:6px;">Return to JOI Portal</a>
+      <p style="margin:0 0 16px;line-height:1.6;color:#334155;">${escapeHtmlText(message)}</p>
+      ${(studentNo || username || applicationReference) ? `
+        <div style="margin:0 0 18px;font-size:13.5px;background:#f8fafc;border:1px solid #cbd5e1;border-left:4px solid #061c3d;padding:12px 14px;border-radius:8px;line-height:1.7;">
+          ${studentNo ? `<div><strong>Assigned Student ID:</strong> <code>${escapeHtmlText(studentNo)}</code> <span style="color:#64748b;">(Primary Login ID)</span></div>` : ''}
+          ${username ? `<div><strong>Registered Username:</strong> <code>${escapeHtmlText(username)}</code> <span style="color:#64748b;">(Also accepted for Login)</span></div>` : ''}
+          ${applicationReference ? `<div><strong>Application Reference:</strong> <code>${escapeHtmlText(applicationReference)}</code></div>` : ''}
+        </div>
+      ` : ''}
+      <a href="${escapeHtmlText(loginHref)}" style="display:inline-block;background:#061c3d;color:#ffffff;text-decoration:none;font-weight:700;padding:11px 22px;border-radius:6px;">${ctaLabel}</a>
     </div>
   </div>
 </body>
@@ -556,7 +641,34 @@ function cleanEmployee(employee) {
   return safeEmployee;
 }
 
+function isAdminAccount(employee) {
+  if (!employee) return false;
+  const access = String(employee.strAccess || '').trim().toUpperCase();
+  const empCode = String(employee.strEmpCode || '').trim().toUpperCase();
+  const empName = String(employee.strEmpName || '').trim().toLowerCase();
+  return (
+    access === 'ADMIN' ||
+    empCode.startsWith('ADM-') ||
+    empCode === 'EMP-FAC-40DE50' ||
+    empName === 'admin' ||
+    empName === 'system administrator'
+  );
+}
+
+function isTeachingFacultyAccount(employee) {
+  return Boolean(
+    employee &&
+    employee.strAccess === 'FACULTY' &&
+    Number(employee.ysnActive ?? 1) === 1 &&
+    !isAdminAccount(employee)
+  );
+}
+
 async function moveFacultyCollege(employeeId, collegeId, actorId) {
+  const targetEmployee = await one('tblEmployees', 'lngEmpID', Number(employeeId));
+  if (isAdminAccount(targetEmployee)) {
+    throw new HttpError(400, 'System Administrator accounts cannot be assigned to a college or teaching load.');
+  }
   const { error } = await supabase.rpc('joi_move_faculty_college', {
     p_employee_id: Number(employeeId),
     p_college_id: Number(collegeId),
@@ -624,6 +736,10 @@ async function recalculateStudentBalance(studentId) {
   });
 
   return { tuitionTotal, labTotal, miscFee, grossAssessment, verifiedPayments, balance };
+}
+
+function isHistoricalArchiveSection(section) {
+  return String(section?.strSectionName || '').trim().toUpperCase().startsWith('HIST-');
 }
 
 async function enrichSections(sections, employees, courses) {
@@ -701,7 +817,7 @@ async function getStudentFullBundle(studentId) {
         strProfessorName: employeeById.get(String(section.lngFacultyEmpID))?.strEmpName || null
       };
     }),
-    allSections: await enrichSections(sections, employees, courses),
+    allSections: await enrichSections(sections.filter((s) => !isHistoricalArchiveSection(s)), employees, courses),
     documents: documentViews.map((document) => ({
       ...document,
       strReviewerName: employeeById.get(String(document.lngReviewedByEmpID))?.strEmpName || null
@@ -720,13 +836,16 @@ async function getStudentFullBundle(studentId) {
     application: application ? {
       lngApplicationID: application.lngApplicationID,
       strApplicationReference: application.strApplicationReference,
+      emailVerified: Boolean(application.email_verified),
+      emailVerifiedAt: application.email_verified_at || null,
       strAdmissionStatus: application.strAdmissionStatus,
       strRegistrarRemarks: application.strRegistrarRemarks,
       jsonCorrectionRequirements: application.jsonCorrectionRequirements,
       dtmSubmitted: application.dtmSubmitted,
       dtmReviewed: application.dtmReviewed,
       dtmTransitionCompleted: application.dtmTransitionCompleted
-    } : null
+    } : null,
+    curriculum: course ? (REGISTRATION_CURRICULUM[String(course.strCourseCode || '').toUpperCase()] || null) : null
   };
 }
 
@@ -818,6 +937,32 @@ async function getSystemConfig() {
   }
 }
 
+const INACTIVE_CLASS_LOAD_STATUSES = new Set(['dropped', 'cancelled', 'canceled', 'withdrawn', 'completed', 'credited']);
+const INACTIVE_CLASS_STUDENT_STATUSES = new Set([
+  'graduated',
+  'dropped',
+  'transferred',
+  'pending application',
+  'applicant'
+]);
+
+function isActiveClassRosterLoad(load, student) {
+  if (!load) return false;
+  const loadStatus = String(load.strStatus || 'Enrolled').trim().toLowerCase();
+  if (INACTIVE_CLASS_LOAD_STATUSES.has(loadStatus)) return false;
+  const gradeRemarks = String(load.strGradeRemarks || '').toLowerCase();
+  if (gradeRemarks.includes('historical graduated') || gradeRemarks.includes('historical academic record')) return false;
+  if (!student) return false;
+  if (student.strSemester && load.strTerm && String(load.strTerm).trim() !== String(student.strSemester).trim()) {
+    return false;
+  }
+  const lifecycleStatus = String(student.strLifecycleStatus || '').trim().toLowerCase();
+  if (INACTIVE_CLASS_STUDENT_STATUSES.has(lifecycleStatus)) return false;
+  const enrollmentStatus = String(student.strEnrollmentStatus || '').trim().toLowerCase();
+  if (INACTIVE_CLASS_STUDENT_STATUSES.has(enrollmentStatus)) return false;
+  return true;
+}
+
 async function getStaffOverview(employee) {
   const role = employee.strAccess;
   if (!VALID_STAFF_ROLES.includes(role)) {
@@ -831,6 +976,7 @@ async function getStaffOverview(employee) {
     subjectLoads: [],
     documents: [],
     payments: [],
+    promissoryNotes: [],
     contacts: [],
     employees: [],
     colleges: [],
@@ -841,17 +987,19 @@ async function getStaffOverview(employee) {
     contactTypes: [],
     studentCourseLinks: [],
     backups: [],
-    systemConfig: null
+    systemConfig: null,
+    curriculum: REGISTRATION_CURRICULUM
   };
 
   if (role === 'FINANCE') {
-    const [studentRows, payments, employeeRows] = await Promise.all([
+    const [studentRows, payments, notes, employeeRows] = await Promise.all([
       query(
         supabase.from('tblStudentInformation')
           .select('lngStudentID,strStudentNo,strFirstName,strLastName,strEnrollmentStatus,strLifecycleStatus,curOutstandingBalance,curMiscFee,ysnHasINC')
           .order('lngStudentID', { ascending: true })
       ),
       rows('tblPayments', 'lngPaymentID'),
+      rows('tblPromissoryNotes', 'lngNoteID'),
       query(supabase.from('tblEmployees').select('lngEmpID,strEmpName').order('lngEmpID', { ascending: true }))
     ]);
     const studentById = indexBy(studentRows, 'lngStudentID');
@@ -871,7 +1019,18 @@ async function getStaffOverview(employee) {
           strEnrollmentStatus: student.strEnrollmentStatus,
           strVerifierName: employeeById.get(String(payment.lngVerifiedByEmpID))?.strEmpName || null
         };
-      }).sort((a, b) => Number(a.strStatus !== 'Pending Verification') - Number(b.strStatus !== 'Pending Verification'))
+      }).sort((a, b) => Number(a.strStatus !== 'Pending Verification') - Number(b.strStatus !== 'Pending Verification')),
+      promissoryNotes: notes.map((note) => {
+        const student = studentById.get(String(note.lngStudentID)) || {};
+        return {
+          ...note,
+          strStudentNo: student.strStudentNo,
+          strFirstName: student.strFirstName,
+          strLastName: student.strLastName,
+          strEnrollmentStatus: student.strEnrollmentStatus,
+          strLoggedByName: employeeById.get(String(note.lngLoggedByEmpID))?.strEmpName || null
+        };
+      }).sort((a, b) => Number(b.lngNoteID) - Number(a.lngNoteID))
     };
   }
 
@@ -894,6 +1053,7 @@ async function getStaffOverview(employee) {
     const allCourseById = indexBy(allCourses, 'lngCourseID');
     const courses = allCourses.filter((course) => Number(course.lngCollegeID) === Number(employee.lngCollegeID));
     const collegeSections = assignedSections.filter((section) =>
+      !isHistoricalArchiveSection(section) &&
       Number(allCourseById.get(String(section.lngCourseID))?.lngCollegeID) === Number(employee.lngCollegeID)
     );
 
@@ -911,7 +1071,7 @@ async function getStaffOverview(employee) {
     const studentRows = studentIds.length > 0
       ? await query(
           supabase.from('tblStudentInformation')
-            .select('lngStudentID,strStudentNo,strFirstName,strLastName,strEnrollmentStatus,ysnHasINC')
+            .select('*')
             .in('lngStudentID', studentIds)
         )
       : [];
@@ -931,26 +1091,32 @@ async function getStaffOverview(employee) {
       gradeWindow,
       courses,
       sections: enrichedSections,
-      subjectLoads: loads.map((load) => {
-        const student = studentById.get(String(load.lngStudentID)) || {};
-        const section = enrichedSectionById.get(String(load.lngSectionID)) || {};
-        return {
-          ...load,
-          strStudentNo: student.strStudentNo,
-          strFirstName: student.strFirstName,
-          strLastName: student.strLastName,
-          strEnrollmentStatus: student.strEnrollmentStatus,
-          ysnHasINC: student.ysnHasINC,
-          strSubjectCode: section.strSubjectCode,
-          strSubjectTitle: section.strSubjectTitle,
-          strSectionName: section.strSectionName,
-          strSchedule: section.strSchedule,
-          strRoom: section.strRoom,
-          intUnits: section.intUnits,
-          lngFacultyEmpID: section.lngFacultyEmpID,
-          strProfessorName: section.strProfessorName
-        };
-      })
+      subjectLoads: loads
+        .filter((load) => isActiveClassRosterLoad(load, studentById.get(String(load.lngStudentID))))
+        .map((load) => {
+          const student = studentById.get(String(load.lngStudentID)) || {};
+          const section = enrichedSectionById.get(String(load.lngSectionID)) || {};
+          return {
+            ...load,
+            strStudentNo: student.strStudentNo,
+            strFirstName: student.strFirstName,
+            strMiddleName: student.strMiddleName,
+            strLastName: student.strLastName,
+            strGender: student.strGender,
+            strTitle: student.strTitle,
+            strEnrollmentStatus: student.strEnrollmentStatus,
+            strLifecycleStatus: student.strLifecycleStatus,
+            ysnHasINC: student.ysnHasINC,
+            strSubjectCode: section.strSubjectCode,
+            strSubjectTitle: section.strSubjectTitle,
+            strSectionName: section.strSectionName,
+            strSchedule: section.strSchedule,
+            strRoom: section.strRoom,
+            intUnits: section.intUnits,
+            lngFacultyEmpID: section.lngFacultyEmpID,
+            strProfessorName: section.strProfessorName
+          };
+        })
     };
   }
 
@@ -992,15 +1158,19 @@ async function getStaffOverview(employee) {
     const students = studentIds.length
       ? await query(
           supabase.from('tblStudentInformation')
-            .select('lngStudentID,strStudentNo,strFirstName,strLastName,strEnrollmentStatus,ysnHasINC')
+            .select('*')
             .in('lngStudentID', studentIds)
         )
       : [];
     const employeeById = indexBy(employees, 'lngEmpID');
-    const enrichedSections = await enrichSections(sections, employees, courses);
+    const enrichedSections = await enrichSections(
+      sections.filter((section) => !isHistoricalArchiveSection(section)),
+      employees,
+      courses
+    );
     const sectionById = indexBy(enrichedSections, 'lngSectionID');
     const facultyList = employees
-      .filter((emp) => emp.strAccess === 'FACULTY')
+      .filter((emp) => isTeachingFacultyAccount(emp))
       .map((emp) => ({
         lngEmpID: emp.lngEmpID,
         strEmpCode: emp.strEmpCode,
@@ -1021,24 +1191,30 @@ async function getStaffOverview(employee) {
       facultyList,
       positions,
       employees: employees.map(cleanEmployee),
-      subjectLoads: loads.map((load) => {
-        const student = studentById.get(String(load.lngStudentID)) || {};
-        const section = sectionById.get(String(load.lngSectionID)) || {};
-        return {
-          ...load,
-          strStudentNo: student.strStudentNo,
-          strFirstName: student.strFirstName,
-          strLastName: student.strLastName,
-          strEnrollmentStatus: student.strEnrollmentStatus,
-          strSubjectCode: section.strSubjectCode,
-          strSubjectTitle: section.strSubjectTitle,
-          strSectionName: section.strSectionName,
-          strSchedule: section.strSchedule,
-          strRoom: section.strRoom,
-          lngFacultyEmpID: section.lngFacultyEmpID,
-          strProfessorName: section.strProfessorName
-        };
-      })
+      subjectLoads: loads
+        .filter((load) => isActiveClassRosterLoad(load, studentById.get(String(load.lngStudentID))))
+        .map((load) => {
+          const student = studentById.get(String(load.lngStudentID)) || {};
+          const section = sectionById.get(String(load.lngSectionID)) || {};
+          return {
+            ...load,
+            strStudentNo: student.strStudentNo,
+            strFirstName: student.strFirstName,
+            strMiddleName: student.strMiddleName,
+            strLastName: student.strLastName,
+            strGender: student.strGender,
+            strTitle: student.strTitle,
+            strEnrollmentStatus: student.strEnrollmentStatus,
+            strLifecycleStatus: student.strLifecycleStatus,
+            strSubjectCode: section.strSubjectCode,
+            strSubjectTitle: section.strSubjectTitle,
+            strSectionName: section.strSectionName,
+            strSchedule: section.strSchedule,
+            strRoom: section.strRoom,
+            lngFacultyEmpID: section.lngFacultyEmpID,
+            strProfessorName: section.strProfessorName
+          };
+        })
     };
   }
 
@@ -1104,10 +1280,14 @@ async function getStaffOverview(employee) {
     };
   });
 
-  const enrichedSections = await enrichSections(sections, employeeRows, courses);
+  const enrichedSections = await enrichSections(
+    sections.filter((section) => !isHistoricalArchiveSection(section)),
+    employeeRows,
+    courses
+  );
   const enrichedSectionById = indexBy(enrichedSections, 'lngSectionID');
   const facultyList = employeeRows
-    .filter((emp) => emp.strAccess === 'FACULTY' && emp.ysnActive !== 0)
+    .filter((emp) => isTeachingFacultyAccount(emp))
     .map((emp) => ({
       lngEmpID: emp.lngEmpID,
       strEmpName: emp.strEmpName,
@@ -1309,13 +1489,228 @@ async function requireRole(req, roles) {
   return principal.employee;
 }
 
+const STUDENT_NO_REGEX = /^(20\d{2})(000[1-9]|00[1-9]\d|0[1-9]\d{2}|[1-9]\d{3})$/;
+
+function isStandardStudentNo(value) {
+  return STUDENT_NO_REGEX.test(String(value || '').trim());
+}
+
+function parsePlausibleYear(dateValue, maxYear) {
+  if (!dateValue) return null;
+  const match = String(dateValue).match(/^(\d{4})/);
+  if (match) {
+    const year = Number(match[1]);
+    if (Number.isInteger(year) && year >= 2006 && year <= maxYear) return year;
+  }
+  const parsed = new Date(dateValue);
+  if (!Number.isNaN(parsed.valueOf())) {
+    const year = parsed.getUTCFullYear();
+    if (year >= 2006 && year <= maxYear) return year;
+  }
+  return null;
+}
+
+function deriveEnrollmentYear(student, courseLink, course, currentYear = new Date().getFullYear()) {
+  const durationYears = Math.max(1, Number(course?.intCourseDurationYears) || 4);
+  const courseStartYear = parsePlausibleYear(courseLink?.dteCourseStartDate, currentYear);
+  const enrolledYear = parsePlausibleYear(student?.dtmEnrolled, currentYear);
+  const yearLevel = Math.max(1, Number(student?.intYearLevel) || 1);
+  const status = String(student?.strLifecycleStatus || '').trim();
+
+  if (status === 'Graduated') {
+    if (courseStartYear && courseStartYear < currentYear) return courseStartYear;
+    if (enrolledYear && enrolledYear < currentYear) return enrolledYear;
+    const gradYear = parsePlausibleYear(student?.dtmLifecycleChanged, currentYear) || currentYear;
+    return Math.max(2006, gradYear - durationYears);
+  }
+
+  if (status === 'Pending Application') {
+    return enrolledYear || currentYear;
+  }
+
+  if (courseStartYear && (courseStartYear < currentYear || yearLevel <= 1)) {
+    return courseStartYear;
+  }
+  if (enrolledYear && (enrolledYear < currentYear || yearLevel <= 1)) {
+    return enrolledYear;
+  }
+  return Math.max(2006, currentYear - Math.max(0, yearLevel - 1));
+}
+
+function allocateNextStudentNoForYear(year, usedSet, nextSeqByYear = new Map()) {
+  const safeYear = Math.max(2006, Math.min(2099, Number(year) || new Date().getFullYear()));
+  let seq = nextSeqByYear.get(safeYear) || 1;
+  while (seq <= 9999) {
+    const candidate = `${safeYear}${String(seq).padStart(4, '0')}`;
+    seq += 1;
+    if (!usedSet.has(candidate)) {
+      usedSet.add(candidate);
+      nextSeqByYear.set(safeYear, seq);
+      return candidate;
+    }
+  }
+  throw new HttpError(409, `No available 4-digit Student ID sequences remain for enrollment year ${safeYear}.`);
+}
+
+async function generateNextStudentNo(preferredYear = new Date().getFullYear()) {
+  const students = await query(supabase.from('tblStudentInformation').select('strStudentNo'));
+  const usedSet = new Set(
+    (students || [])
+      .map((row) => String(row.strStudentNo || '').trim())
+      .filter((val) => isStandardStudentNo(val))
+  );
+  return allocateNextStudentNoForYear(preferredYear, usedSet);
+}
+
+async function syncAuthUserStudentNoMetadata(authUserId, newStudentNo) {
+  if (!authUserId || !newStudentNo) return;
+  try {
+    const { data, error } = await supabase.auth.admin.getUserById(authUserId);
+    if (error || !data?.user) return;
+    const existingMeta = data.user.user_metadata || {};
+    if (existingMeta.student_no === newStudentNo) return;
+    await supabase.auth.admin.updateUserById(authUserId, {
+      user_metadata: { ...existingMeta, student_no: newStudentNo }
+    });
+  } catch (err) {
+    console.warn(`[MIGRATION] Skipped Supabase Auth metadata sync for ${authUserId}:`, err?.message || err);
+  }
+}
+
+let studentIdMigrationInFlight = null;
+
+async function migrateStudentNumbersToYYYYXXXX() {
+  if (studentIdMigrationInFlight) return studentIdMigrationInFlight;
+  studentIdMigrationInFlight = (async () => {
+    const currentYear = new Date().getFullYear();
+    const [students, courseLinks, courses, admissions, payments] = await Promise.all([
+      rows('tblStudentInformation', 'lngStudentID'),
+      rows('tblLINKStudent_Course', 'lngLinkID'),
+      rows('tblCourseList', 'lngCourseID'),
+      rows('tblAdmissions', 'lngApplicationID'),
+      rows('tblPayments', 'lngPaymentID')
+    ]);
+
+    const usedSet = new Set();
+    const toMigrate = [];
+    for (const student of students) {
+      const currentNo = String(student.strStudentNo || '').trim();
+      if (isStandardStudentNo(currentNo) && !usedSet.has(currentNo)) {
+        usedSet.add(currentNo);
+      } else {
+        toMigrate.push(student);
+      }
+    }
+
+    if (toMigrate.length === 0) {
+      return { migrated: 0, total: students.length };
+    }
+
+    const linkByStudentId = new Map();
+    for (const link of courseLinks) {
+      const key = String(link.lngStudentID);
+      if (!linkByStudentId.has(key)) linkByStudentId.set(key, link);
+    }
+    const courseById = new Map(courses.map((c) => [String(c.lngCourseID), c]));
+    const admissionByStudentId = new Map(admissions.map((a) => [String(a.lngStudentID), a]));
+    const paymentsByStudentId = new Map();
+    for (const payment of payments) {
+      const key = String(payment.lngStudentID);
+      if (!paymentsByStudentId.has(key)) paymentsByStudentId.set(key, []);
+      paymentsByStudentId.get(key).push(payment);
+    }
+
+    const nextSeqByYear = new Map();
+    const migrationPlan = toMigrate.map((student) => {
+      const oldStudentNo = String(student.strStudentNo || '').trim();
+      const studentKey = String(student.lngStudentID);
+      const courseLink = linkByStudentId.get(studentKey) || null;
+      const course = courseLink ? courseById.get(String(courseLink.lngCourseID)) : null;
+      const admission = admissionByStudentId.get(studentKey) || null;
+      const entryYear = deriveEnrollmentYear(student, courseLink, course, currentYear);
+      const newStudentNo = allocateNextStudentNoForYear(entryYear, usedSet, nextSeqByYear);
+      return { student, oldStudentNo, studentKey, admission, newStudentNo };
+    });
+
+    const BATCH_SIZE = 15;
+    let migratedCount = 0;
+
+    for (let i = 0; i < migrationPlan.length; i += BATCH_SIZE) {
+      const batch = migrationPlan.slice(i, i + BATCH_SIZE);
+      await Promise.all(
+        batch.map(async ({ student, oldStudentNo, studentKey, admission, newStudentNo }) => {
+          await updateOne('tblStudentInformation', 'lngStudentID', student.lngStudentID, {
+            strStudentNo: newStudentNo
+          });
+
+          if (admission && String(admission.strApplicantStudentNo || '').trim() !== newStudentNo) {
+            await updateOne('tblAdmissions', 'lngApplicationID', admission.lngApplicationID, {
+              strApplicantStudentNo: newStudentNo
+            });
+          }
+
+          if (oldStudentNo) {
+            const stuPayments = paymentsByStudentId.get(studentKey) || [];
+            for (const payment of stuPayments) {
+              const payload = String(payment.strQRPayload || '');
+              const legacyToken = `STU:${oldStudentNo}|`;
+              if (payload.includes(legacyToken)) {
+                await updateOne('tblPayments', 'lngPaymentID', payment.lngPaymentID, {
+                  strQRPayload: payload.replace(legacyToken, `STU:${newStudentNo}|`)
+                });
+              }
+            }
+          }
+
+          const authIds = new Set(
+            [student.authUserId, admission?.authApplicantUserID].filter(Boolean).map(String)
+          );
+          for (const authId of authIds) {
+            await syncAuthUserStudentNoMetadata(authId, newStudentNo);
+          }
+          migratedCount += 1;
+        })
+      );
+    }
+
+    console.log(`[MIGRATION] Standardized ${migratedCount} student ID(s) to YYYYXXXX format (total students: ${students.length}).`);
+    return { migrated: migratedCount, total: students.length };
+  })();
+
+  try {
+    return await studentIdMigrationInFlight;
+  } finally {
+    studentIdMigrationInFlight = null;
+  }
+}
+
 async function studentByIdentifier(identifier) {
-  const candidates = await rows('tblStudentInformation', 'lngStudentID');
-  const value = String(identifier).trim().toLocaleLowerCase();
-  return candidates.find((candidate) =>
-    String(candidate.strUsername || '').toLocaleLowerCase() === value ||
-    String(candidate.strStudentNo || '').toLocaleLowerCase() === value
-  ) || null;
+  const value = String(identifier || '').trim().toLocaleLowerCase();
+  if (!value) return null;
+
+  const [candidates, admissions] = await Promise.all([
+    rows('tblStudentInformation', 'lngStudentID'),
+    rows('tblAdmissions', 'lngApplicationID')
+  ]);
+
+  const directMatch = candidates.find((candidate) =>
+    String(candidate.strStudentNo || '').trim().toLocaleLowerCase() === value ||
+    String(candidate.strUsername || '').trim().toLocaleLowerCase() === value ||
+    String(candidate.strAuthEmail || '').trim().toLocaleLowerCase() === value ||
+    String(candidate['hypE-mailAddress'] || '').trim().toLocaleLowerCase() === value
+  );
+  if (directMatch) return directMatch;
+
+  const matchedAdmission = admissions.find(
+    (app) =>
+      String(app.strApplicationReference || '').trim().toLocaleLowerCase() === value ||
+      String(app.strApplicantStudentNo || '').trim().toLocaleLowerCase() === value
+  );
+  if (matchedAdmission && matchedAdmission.lngStudentID) {
+    return candidates.find((candidate) => Number(candidate.lngStudentID) === Number(matchedAdmission.lngStudentID)) || null;
+  }
+
+  return null;
 }
 
 function empCodePrefix(accessRole) {
@@ -1371,7 +1766,11 @@ async function verifyEmployee(req, res) {
 async function signIn(email, password) {
   const { data, error } = await authClient.auth.signInWithPassword({ email, password });
   if (error || !data.session || !data.user) {
-    throw new HttpError(401, 'Invalid credentials. If this account existed in the SQLite app, set/reset its password in Supabase Auth first.');
+    const msg = String(error?.message || '').toLowerCase();
+    if (msg.includes('email not confirmed')) {
+      throw new HttpError(403, 'Please verify your email address first by clicking the Verify My Account link sent to your inbox.');
+    }
+    throw new HttpError(401, 'Invalid credentials. Please check your Student ID/Username and password.');
   }
   return { data, error };
 }
@@ -1386,26 +1785,46 @@ async function attachAuthUser(table, idColumn, record, userId) {
 }
 
 async function login(req, res) {
-  const { mode, identifier, empCode, email: staffEmailInput, password } = await parseBody(req);
+  const {
+    mode,
+    identifier: rawIdentifier,
+    username: rawUsername,
+    studentId: rawStudentId,
+    empCode,
+    email: staffEmailInput,
+    password
+  } = await parseBody(req);
+  const identifier = String(rawIdentifier ?? rawUsername ?? rawStudentId ?? '').trim();
   const isStudent = mode === 'applicant' || mode === 'student';
 
   if (isStudent) {
     if (!identifier || !password) {
-      throw new HttpError(400, 'Please enter both identifier/username and password.');
+      throw new HttpError(400, 'Please enter both username/Student ID and password.');
     }
     const profile = await studentByIdentifier(identifier);
     if (!profile) throw new HttpError(401, 'Invalid login identifier or password.');
 
-    const applicantLogin = mode === 'applicant';
-    const application = applicantLogin
-      ? await query(supabase.from('tblAdmissions').select('*').eq('lngStudentID', profile.lngStudentID).maybeSingle())
-      : null;
-    if (applicantLogin && (!application || application.dtmTransitionCompleted)) {
-      throw new HttpError(403, 'This applicant login has completed its credential transition. Sign in with your Student ID.');
+    const application = await query(
+      supabase.from('tblAdmissions').select('*').eq('lngStudentID', profile.lngStudentID).maybeSingle()
+    );
+    const isPendingApplicant =
+      profile.strLifecycleStatus === 'Pending Application' &&
+      Boolean(application && !application.dtmTransitionCompleted);
+    const applicantLogin = mode === 'applicant' || isPendingApplicant;
+
+    if (mode === 'applicant' && (!application || application.dtmTransitionCompleted)) {
+      throw new HttpError(403, 'This applicant login has completed its credential transition. Sign in with your Username or Student ID.');
     }
+
     const email = applicantLogin
-      ? profile['hypE-mailAddress']
-      : (profile.strAuthEmail || profile['hypE-mailAddress']);
+      ? await resolveAuthEmailForUserId(
+          application?.authApplicantUserID || profile.authUserId,
+          profile['hypE-mailAddress'] || profile.strAuthEmail
+        )
+      : await resolveAuthEmailForUserId(
+          profile.authUserId,
+          profile.strAuthEmail || profile['hypE-mailAddress']
+        );
     if (!email) {
       throw new HttpError(409, 'This profile needs an email address before it can be linked to Supabase Auth.');
     }
@@ -1416,7 +1835,7 @@ async function login(req, res) {
     }
 
     if (applicantLogin) {
-      if (String(application.authApplicantUserID) !== String(data.user.id)) {
+      if (application?.authApplicantUserID && String(application.authApplicantUserID) !== String(data.user.id)) {
         throw new HttpError(403, 'This applicant account is not linked to the submitted application.');
       }
       return sendJson(res, 200, {
@@ -1427,13 +1846,10 @@ async function login(req, res) {
         studentId: profile.lngStudentID,
         name: `${profile.strFirstName} ${profile.strLastName}`,
         studentNo: profile.strStudentNo,
-        applicationReference: application.strApplicationReference
+        applicationReference: application?.strApplicationReference || ''
       });
     }
 
-    if (profile.strLifecycleStatus === 'Pending Application') {
-      throw new HttpError(403, 'Pending applicants must use Applicant Access.');
-    }
     await attachAuthUser('tblStudentInformation', 'lngStudentID', profile, data.user.id);
     return sendJson(res, 200, {
       token: data.session.access_token,
@@ -1504,12 +1920,260 @@ async function login(req, res) {
   });
 }
 
-async function createApplicant(body) {
+async function resolveAuthEmailForUserId(userId, fallbackEmail) {
+  if (!userId) return fallbackEmail || null;
+  try {
+    const { data, error } = await supabase.auth.admin.getUserById(userId);
+    if (!error && data?.user?.email) {
+      return String(data.user.email).trim().toLowerCase();
+    }
+  } catch (err) {
+    console.warn('[AUTH] Unable to resolve Supabase Auth email by userId:', err?.message || err);
+  }
+  return fallbackEmail ? String(fallbackEmail).trim().toLowerCase() : null;
+}
+
+async function resolvePortalForAuthUser(userId, email) {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  const [employeeByAuth, studentByAuth, admissionByAuth] = await Promise.all([
+    userId ? query(supabase.from('tblEmployees').select('*').eq('authUserId', userId).maybeSingle()) : null,
+    userId ? query(supabase.from('tblStudentInformation').select('*').eq('authUserId', userId).maybeSingle()) : null,
+    userId ? query(supabase.from('tblAdmissions').select('*').eq('authApplicantUserID', userId).maybeSingle()) : null
+  ]);
+
+  if (employeeByAuth) {
+    return {
+      portalView: 'faculty-auth',
+      roleLabel: employeeByAuth.strAccess || 'STAFF',
+      actorName: `${employeeByAuth.strEmpCode || employeeByAuth.strAccess} (${employeeByAuth.strEmpName})`,
+      table: 'tblEmployees',
+      recordId: String(employeeByAuth.lngEmpID)
+    };
+  }
+  if (admissionByAuth && !admissionByAuth.dtmTransitionCompleted) {
+    return {
+      portalView: 'applicants-auth',
+      roleLabel: 'APPLICANT',
+      actorName: admissionByAuth.strApplicationReference || normalizedEmail,
+      table: 'tblAdmissions',
+      recordId: String(admissionByAuth.lngApplicationID)
+    };
+  }
+  if (studentByAuth) {
+    const isPendingApplicant = studentByAuth.strLifecycleStatus === 'Pending Application';
+    return {
+      portalView: isPendingApplicant ? 'applicants-auth' : 'students-auth',
+      roleLabel: isPendingApplicant ? 'APPLICANT' : 'STUDENT',
+      actorName: studentByAuth.strStudentNo || studentByAuth.strUsername || normalizedEmail,
+      table: 'tblStudentInformation',
+      recordId: String(studentByAuth.lngStudentID)
+    };
+  }
+
+  if (normalizedEmail) {
+    const [employees, students] = await Promise.all([
+      rows('tblEmployees', 'lngEmpID'),
+      rows('tblStudentInformation', 'lngStudentID')
+    ]);
+    const matchedEmployee = employees.find(
+      (emp) => emp.ysnActive !== 0 && String(emp.strEmpEmail || '').trim().toLowerCase() === normalizedEmail
+    );
+    if (matchedEmployee) {
+      return {
+        portalView: 'faculty-auth',
+        roleLabel: matchedEmployee.strAccess || 'STAFF',
+        actorName: `${matchedEmployee.strEmpCode || matchedEmployee.strAccess} (${matchedEmployee.strEmpName})`,
+        table: 'tblEmployees',
+        recordId: String(matchedEmployee.lngEmpID)
+      };
+    }
+    const matchedStudent = students.find(
+      (stu) =>
+        String(stu.strAuthEmail || '').trim().toLowerCase() === normalizedEmail ||
+        String(stu['hypE-mailAddress'] || '').trim().toLowerCase() === normalizedEmail
+    );
+    if (matchedStudent) {
+      const isPendingApplicant = matchedStudent.strLifecycleStatus === 'Pending Application';
+      return {
+        portalView: isPendingApplicant ? 'applicants-auth' : 'students-auth',
+        roleLabel: isPendingApplicant ? 'APPLICANT' : 'STUDENT',
+        actorName: matchedStudent.strStudentNo || matchedStudent.strUsername || normalizedEmail,
+        table: 'tblStudentInformation',
+        recordId: String(matchedStudent.lngStudentID)
+      };
+    }
+  }
+
+  return {
+    portalView: 'landing',
+    roleLabel: 'USER',
+    actorName: normalizedEmail || String(userId || 'User'),
+    table: null,
+    recordId: null
+  };
+}
+
+async function findRecoveryTargetByEmail(email) {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+
+  const [employees, students] = await Promise.all([
+    rows('tblEmployees', 'lngEmpID'),
+    rows('tblStudentInformation', 'lngStudentID')
+  ]);
+
+  const emp = employees.find(
+    (item) => item.ysnActive !== 0 && String(item.strEmpEmail || '').trim().toLowerCase() === normalizedEmail
+  );
+  if (emp) {
+    const targetAuthEmail = await resolveAuthEmailForUserId(emp.authUserId, emp.strEmpEmail);
+    if (targetAuthEmail) return { targetAuthEmail, portalView: 'faculty-auth', role: emp.strAccess };
+  }
+
+  const stu = students.find(
+    (item) =>
+      String(item.strAuthEmail || '').trim().toLowerCase() === normalizedEmail ||
+      String(item['hypE-mailAddress'] || '').trim().toLowerCase() === normalizedEmail
+  );
+  if (stu) {
+    const application = await query(
+      supabase.from('tblAdmissions').select('*').eq('lngStudentID', stu.lngStudentID).maybeSingle()
+    );
+    const isApplicant =
+      stu.strLifecycleStatus === 'Pending Application' && application && !application.dtmTransitionCompleted;
+    if (isApplicant) {
+      const targetAuthEmail = await resolveAuthEmailForUserId(
+        application?.authApplicantUserID || stu.authUserId,
+        stu['hypE-mailAddress'] || stu.strAuthEmail
+      );
+      if (targetAuthEmail) return { targetAuthEmail, portalView: 'applicants-auth', role: 'APPLICANT' };
+    }
+    const targetAuthEmail = await resolveAuthEmailForUserId(
+      stu.authUserId,
+      stu.strAuthEmail || stu['hypE-mailAddress']
+    );
+    if (targetAuthEmail) return { targetAuthEmail, portalView: 'students-auth', role: 'STUDENT' };
+  }
+
+  return null;
+}
+
+async function resolveRecoveryUser({ accessToken, tokenHash }) {
+  if (accessToken && String(accessToken).trim()) {
+    const token = String(accessToken).trim();
+    const { data, error } = await authClient.auth.getUser(token);
+    if (error || !data?.user) {
+      throw new HttpError(401, 'This password reset link is invalid or has expired. Please request a new reset link.');
+    }
+    return { user: data.user, accessToken: token, refreshToken: '' };
+  }
+  if (tokenHash && String(tokenHash).trim()) {
+    const { data, error } = await authClient.auth.verifyOtp({
+      token_hash: String(tokenHash).trim(),
+      type: 'recovery'
+    });
+    if (error || !data?.user || !data?.session?.access_token) {
+      throw new HttpError(401, 'This password reset link is invalid or has expired. Please request a new reset link.');
+    }
+    return {
+      user: data.user,
+      accessToken: data.session.access_token,
+      refreshToken: data.session.refresh_token || ''
+    };
+  }
+  throw new HttpError(400, 'Missing password recovery token.');
+}
+
+async function forgotPassword(req, res) {
+  const { email, redirectTo } = await parseBody(req);
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    throw new HttpError(400, 'Please enter a valid Institutional or Personal Email Address.');
+  }
+
+  const baseUrl = getRequestBaseUrl(req);
+  let safeRedirectTo = baseUrl;
+  if (redirectTo) {
+    try {
+      const candidate = new URL(String(redirectTo));
+      const baseOrigin = new URL(baseUrl).origin;
+      if ((candidate.protocol === 'http:' || candidate.protocol === 'https:') && candidate.origin === baseOrigin) {
+        safeRedirectTo = candidate.origin;
+      }
+    } catch (_) {
+      safeRedirectTo = baseUrl;
+    }
+  }
+
+  const target = await findRecoveryTargetByEmail(normalizedEmail);
+  const recoveryEmail = target?.targetAuthEmail || normalizedEmail;
+  const { error } = await authClient.auth.resetPasswordForEmail(recoveryEmail, {
+    redirectTo: safeRedirectTo
+  });
+  if (error) {
+    console.error(`[AUTH] Supabase resetPasswordForEmail failed for ${recoveryEmail}:`, error.message);
+  }
+
+  return sendJson(res, 200, {
+    sent: true,
+    email: normalizedEmail,
+    message: `If an account exists for ${normalizedEmail}, a password reset link has been sent. Please check your inbox or spam folder.`
+  });
+}
+
+async function verifyRecoveryToken(req, res) {
+  const { accessToken, tokenHash } = await parseBody(req);
+  const resolved = await resolveRecoveryUser({ accessToken, tokenHash });
+  const portalInfo = await resolvePortalForAuthUser(resolved.user.id, resolved.user.email);
+  return sendJson(res, 200, {
+    valid: true,
+    accessToken: resolved.accessToken,
+    refreshToken: resolved.refreshToken,
+    email: resolved.user.email || '',
+    roleLabel: portalInfo.roleLabel,
+    redirectView: portalInfo.portalView
+  });
+}
+
+async function completePasswordRecovery(req, res) {
+  const { accessToken, tokenHash, newPassword } = await parseBody(req);
+  if (typeof newPassword !== 'string' || newPassword.length < 8) {
+    throw new HttpError(400, 'New password must be at least 8 characters long.');
+  }
+  const resolved = await resolveRecoveryUser({ accessToken, tokenHash });
+  const { error: updateError } = await supabase.auth.admin.updateUserById(resolved.user.id, {
+    password: newPassword
+  });
+  if (updateError) {
+    throw new HttpError(400, updateError.message || 'Unable to update your password. Please request a new reset link.');
+  }
+
+  const portalInfo = await resolvePortalForAuthUser(resolved.user.id, resolved.user.email);
+  try {
+    await insertOne('tblAuditLog', {
+      strActorName: portalInfo.actorName,
+      strAction: 'PASSWORD_RECOVERY_COMPLETED',
+      strAffectedTable: portalInfo.table || 'auth.users',
+      strAffectedRecord: portalInfo.recordId || String(resolved.user.id),
+      jsonNew: { passwordResetViaEmail: true }
+    });
+  } catch (auditErr) {
+    console.warn('[AUTH] Password recovery audit log skipped:', auditErr?.message || auditErr);
+  }
+
+  return sendJson(res, 200, {
+    message: 'Password updated successfully. You may now sign in.',
+    redirectView: portalInfo.portalView,
+    roleLabel: portalInfo.roleLabel,
+    email: resolved.user.email || ''
+  });
+}
+
+async function createApplicant(body, req = null) {
   const {
     personal = {},
     education = {},
     family = {},
-    courseId = 1,
+    courseId,
     username,
     password,
     confirmedReview
@@ -1519,14 +2183,21 @@ async function createApplicant(body) {
     throw new HttpError(400, 'You must review and confirm your application details before final submission.');
   }
   const requiredValues = [
-    personal.firstName, personal.lastName, personal.dob, personal.email,
+    personal.applicantType, courseId, personal.title,
+    personal.firstName, personal.lastName, personal.dob, personal.sex || personal.gender, personal.email,
     personal.telephone, personal.address1, personal.address2, personal.city,
-    personal.postCode, education.highSchool, education.strand, education.gradYear,
-    education.gwa, family.emergencyContactName, family.emergencyContactPhone, family.annualIncome,
+    personal.postCode, education.highSchool, education.lrn, education.strand,
+    education.gradYear, education.gwa, family.fatherName, family.fatherOccupation,
+    family.motherName, family.motherOccupation, family.emergencyContactName,
+    family.emergencyContactRelation, family.emergencyContactPhone, family.annualIncome,
     username, password
   ];
-  if (requiredValues.some((value) => !String(value || '').trim())) {
+  if (requiredValues.some((value) => !String(value ?? '').trim())) {
     throw new HttpError(400, 'Complete all required personal, academic, family, and account fields before submitting.');
+  }
+  const normalizedSex = String(personal.sex || personal.gender || '').trim();
+  if (!['Male', 'Female'].includes(normalizedSex)) {
+    throw new HttpError(400, 'Select Male or Female for Sex.');
   }
   if (String(password).length < 8) {
     throw new HttpError(400, 'Password must be at least 8 characters long.');
@@ -1567,27 +2238,78 @@ async function createApplicant(body) {
     throw new HttpError(409, 'Username is already taken. Please choose another username.');
   }
 
-  const studentNo = `APP-${new Date().getFullYear()}-${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
-  const applicationReference = `JOI-APP-${new Date().getFullYear()}-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
-  const { data: authData, error: authError } = await supabase.auth.admin.createUser({
+  const currentYear = new Date().getFullYear();
+  const studentNo = await generateNextStudentNo(currentYear);
+  const applicationReference = `JOI-APP-${currentYear}-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
+  const preVerifyToken = createEmailVerificationToken({
+    studentNo,
     email: normalizedEmail,
-    password: String(password),
-    email_confirm: true,
-    user_metadata: { full_name: `${personal.firstName} ${personal.lastName}`, role: 'applicant', email_verified: false }
+    applicationReference
   });
-  if (authError || !authData.user) {
-    throw new HttpError(400, authError?.message || 'Could not create the Supabase Auth account.');
+  const baseUrl = getRequestBaseUrl(req);
+  const preVerifyUrl = `${baseUrl}/api/verify-email?token=${encodeURIComponent(preVerifyToken)}`;
+  const userMetadata = {
+    full_name: `${personal.firstName} ${personal.lastName}`,
+    role: 'applicant',
+    student_no: studentNo,
+    username: normalizedUsername,
+    application_reference: applicationReference,
+    email_verified: false
+  };
+
+  let authUser = null;
+  let initialSession = null;
+  let supabaseSignupEmailSent = false;
+  let supabaseSignupEmailError = null;
+
+  if (!isEmailConfigured()) {
+    const { data: signUpData, error: signUpError } = await authClient.auth.signUp({
+      email: normalizedEmail,
+      password: String(password),
+      options: {
+        data: userMetadata,
+        emailRedirectTo: preVerifyUrl
+      }
+    });
+    if (!signUpError && signUpData?.user) {
+      authUser = signUpData.user;
+      initialSession = signUpData.session || null;
+      supabaseSignupEmailSent = true;
+    } else {
+      const signUpMsg = String(signUpError?.message || '');
+      if (/already registered|already exists/i.test(signUpMsg)) {
+        throw new HttpError(409, 'An account with this email address is already registered. Please sign in or use another email.');
+      }
+      supabaseSignupEmailError = signUpMsg || 'Supabase Auth signup email could not be sent.';
+      console.warn(`[EMAIL] Supabase Auth signUp fallback triggered for ${normalizedEmail}:`, supabaseSignupEmailError);
+    }
+  }
+
+  if (!authUser) {
+    const { data: authData, error: authError } = await supabase.auth.admin.createUser({
+      email: normalizedEmail,
+      password: String(password),
+      email_confirm: true,
+      user_metadata: userMetadata
+    });
+    if (authError || !authData.user) {
+      throw new HttpError(400, authError?.message || 'Could not create the Supabase Auth account.');
+    }
+    authUser = authData.user;
   }
 
   let createdStudentId = null;
   let createdApplicationId = null;
   try {
-    const { data: sessionData, error: sessionError } = await authClient.auth.signInWithPassword({
-      email: normalizedEmail,
-      password: String(password)
-    });
-    if (sessionError || !sessionData.session) {
-      throw new HttpError(401, 'Your applicant account was created, but an application session could not be established. Sign in with Applicant Access.');
+    if (!initialSession && !supabaseSignupEmailSent) {
+      const { data: sessionData, error: sessionError } = await authClient.auth.signInWithPassword({
+        email: normalizedEmail,
+        password: String(password)
+      });
+      if (sessionError || !sessionData.session) {
+        throw new HttpError(401, 'Your applicant account was created, but an application session could not be established. Sign in with Applicant Access.');
+      }
+      initialSession = sessionData.session;
     }
 
     const systemConfig = await getSystemConfig();
@@ -1595,25 +2317,29 @@ async function createApplicant(body) {
     const defaultYearLevel = Number.isInteger(parsedYearLevel)
       ? Math.max(1, Math.min(6, parsedYearLevel))
       : 1;
+    const optionalMiddleName = String(personal.middleName || '').trim() || null;
+    const optionalAltTelephone = String(personal.altTelephone || '').trim() || null;
+    const optionalHonors = String(education.honors || '').trim() || null;
     const student = await insertOne('tblStudentInformation', {
-      authUserId: authData.user.id,
+      authUserId: authUser.id,
       strAuthEmail: normalizedEmail,
       strStudentNo: studentNo,
       strUsername: normalizedUsername,
-      strTitle: personal.title || 'Mr./Ms.',
+      strTitle: String(personal.title).trim(),
       strFirstName: String(personal.firstName).trim(),
-      strMiddleName: String(personal.middleName || '').trim(),
+      strMiddleName: optionalMiddleName,
       strLastName: String(personal.lastName).trim(),
       strAddress1: String(personal.address1).trim(),
       strAddress2: String(personal.address2).trim(),
       strCity: String(personal.city).trim(),
-      strCounty: String(personal.county || '').trim(),
+      strCounty: String(personal.county || '').trim() || null,
       strPostCode: String(personal.postCode).trim(),
       strCountry: personal.country || 'Philippines',
       strTelephone: String(personal.telephone).trim(),
-      strAltTelephone: String(personal.altTelephone || '').trim(),
+      strAltTelephone: optionalAltTelephone,
       'hypE-mailAddress': normalizedEmail,
       dtmDOB: personal.dob,
+      strGender: normalizedSex,
       strUpdatedBy: 'APPLICANT_INTAKE_PORTAL',
       strStudentType: 'Applicant',
       strApplicantClassification: applicantClassification,
@@ -1628,6 +2354,11 @@ async function createApplicant(body) {
       ysnMustChangePassword: 0,
       jsonEducationalBg: {
         ...education,
+        highSchool: String(education.highSchool).trim(),
+        lrn: String(education.lrn).trim(),
+        strand: String(education.strand).trim(),
+        gradYear: String(education.gradYear).trim(),
+        honors: optionalHonors,
         gwa,
         applicantClassification,
         intendedCourseId: selectedCourse.lngCourseID,
@@ -1635,8 +2366,14 @@ async function createApplicant(body) {
       },
       jsonFamilyInfo: {
         ...family,
+        fatherName: String(family.fatherName).trim(),
+        fatherOccupation: String(family.fatherOccupation).trim(),
+        motherName: String(family.motherName).trim(),
+        motherOccupation: String(family.motherOccupation).trim(),
         emergencyContactName: String(family.emergencyContactName).trim(),
-        emergencyContactPhone: String(family.emergencyContactPhone).trim()
+        emergencyContactRelation: String(family.emergencyContactRelation).trim(),
+        emergencyContactPhone: String(family.emergencyContactPhone).trim(),
+        annualIncome: String(family.annualIncome).trim()
       }
     });
     createdStudentId = student.lngStudentID;
@@ -1650,7 +2387,8 @@ async function createApplicant(body) {
 
     const application = await insertOne('tblAdmissions', {
       lngStudentID: student.lngStudentID,
-      authApplicantUserID: authData.user.id,
+      authApplicantUserID: authUser.id,
+      strApplicantStudentNo: studentNo,
       strApplicationReference: applicationReference,
       strAdmissionStatus: 'Pending',
       strRegistrarRemarks: '',
@@ -1670,12 +2408,19 @@ async function createApplicant(body) {
       }
     });
 
+    const uploadToken = createApplicantUploadToken({
+      studentId: student.lngStudentID,
+      applicationId: application.lngApplicationID
+    });
+
     return {
       student,
       application,
       course: selectedCourse,
-      token: sessionData.session.access_token,
-      refreshToken: sessionData.session.refresh_token
+      token: initialSession?.access_token || uploadToken,
+      refreshToken: initialSession?.refresh_token || null,
+      supabaseSignupEmailSent,
+      supabaseSignupEmailError
     };
   } catch (error) {
     if (createdApplicationId !== null) {
@@ -1695,7 +2440,7 @@ async function createApplicant(body) {
         console.error('Failed to clean up incomplete applicant profile:', deleteProfileError);
       }
     }
-    const { error: deleteAuthError } = await supabase.auth.admin.deleteUser(authData.user.id);
+    const { error: deleteAuthError } = await supabase.auth.admin.deleteUser(authUser.id);
     if (deleteAuthError) console.error('Failed to clean up incomplete Auth account:', deleteAuthError);
     throw error;
   }
@@ -1737,14 +2482,70 @@ const server = http.createServer(async (req, res) => {
       return await login(req, res);
     }
 
+    if (pathname === '/api/auth/forgot-password' && req.method === 'POST') {
+      return await forgotPassword(req, res);
+    }
+
+    if (pathname === '/api/auth/verify-recovery' && req.method === 'POST') {
+      return await verifyRecoveryToken(req, res);
+    }
+
+    if (pathname === '/api/auth/reset-password' && req.method === 'POST') {
+      return await completePasswordRecovery(req, res);
+    }
+
+    if (pathname === '/api/me' && req.method === 'GET') {
+      const principal = await requirePrincipal(req);
+      if (principal.type === 'staff') {
+        const emp = principal.employee;
+        return sendJson(res, 200, {
+          userType: 'staff',
+          role: principal.role,
+          empId: emp.lngEmpID,
+          empCode: emp.strEmpCode,
+          name: emp.strEmpName,
+          department: emp.strDepartment,
+          collegeId: emp.lngCollegeID || null
+        });
+      }
+      const student = principal.student;
+      return sendJson(res, 200, {
+        userType: principal.type,
+        role: principal.role,
+        studentId: student.lngStudentID,
+        name: `${student.strFirstName} ${student.strLastName}`,
+        studentNo: student.strStudentNo,
+        mustChangePassword: Number(student.ysnMustChangePassword) === 1,
+        applicationReference: principal.application?.strApplicationReference || ''
+      });
+    }
+
     if (pathname === '/api/auth/refresh' && req.method === 'POST') {
       const { refreshToken } = await parseBody(req);
       if (!refreshToken) throw new HttpError(400, 'A refresh token is required.');
       const { data, error } = await authClient.auth.refreshSession({ refresh_token: refreshToken });
       if (error || !data.session) throw new HttpError(401, 'Your session expired. Please sign in again.');
+      let studentNo = undefined;
+      if (data.user?.id) {
+        const refreshedStudent = await query(
+          supabase.from('tblStudentInformation').select('strStudentNo').eq('authUserId', data.user.id).maybeSingle()
+        );
+        if (refreshedStudent?.strStudentNo) {
+          studentNo = refreshedStudent.strStudentNo;
+        } else {
+          const refreshedAdmission = await query(
+            supabase.from('tblAdmissions').select('lngStudentID').eq('authApplicantUserID', data.user.id).maybeSingle()
+          );
+          if (refreshedAdmission?.lngStudentID) {
+            const appStudent = await one('tblStudentInformation', 'lngStudentID', refreshedAdmission.lngStudentID);
+            if (appStudent?.strStudentNo) studentNo = appStudent.strStudentNo;
+          }
+        }
+      }
       return sendJson(res, 200, {
         token: data.session.access_token,
-        refreshToken: data.session.refresh_token
+        refreshToken: data.session.refresh_token,
+        ...(studentNo ? { studentNo } : {})
       });
     }
 
@@ -1753,8 +2554,30 @@ const server = http.createServer(async (req, res) => {
       const baseUrl = getRequestBaseUrl(req);
       try {
         const payload = verifyEmailVerificationToken(token);
-        const application = await one('tblAdmissions', 'lngApplicationID', payload.applicationId);
-        const student = await one('tblStudentInformation', 'lngStudentID', payload.studentId);
+        let application = payload.applicationId
+          ? await one('tblAdmissions', 'lngApplicationID', payload.applicationId)
+          : null;
+        let student = payload.studentId
+          ? await one('tblStudentInformation', 'lngStudentID', payload.studentId)
+          : null;
+        if (!application && payload.applicationReference) {
+          application = await query(
+            supabase.from('tblAdmissions').select('*').eq('strApplicationReference', payload.applicationReference).maybeSingle()
+          );
+        }
+        if (!student && application?.lngStudentID) {
+          student = await one('tblStudentInformation', 'lngStudentID', application.lngStudentID);
+        }
+        if (!student && payload.studentNo) {
+          student = await query(
+            supabase.from('tblStudentInformation').select('*').eq('strStudentNo', payload.studentNo).maybeSingle()
+          );
+        }
+        if (!application && student?.lngStudentID) {
+          application = await query(
+            supabase.from('tblAdmissions').select('*').eq('lngStudentID', student.lngStudentID).maybeSingle()
+          );
+        }
         if (!application || !student || Number(application.lngStudentID) !== Number(student.lngStudentID)) {
           throw new HttpError(404, 'Application record for this verification link was not found.');
         }
@@ -1766,9 +2589,11 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
         return res.end(renderEmailVerificationHtml({
           success: true,
-          title: 'Your Email Has Been Verified',
-          message: "Thank you for verifying your email address. Your application is being reviewed by the Registrar's Office, and you can sign in to Applicant Access anytime to check your status.",
+          title: 'Your Account Has Been Verified',
+          message: "Thank you for verifying your email address. Your verified status is now reflected in your account, and your application is under review by the Registrar's Office. You may sign in below using either your 8-digit Student ID or your Username.",
           applicationReference: application.strApplicationReference,
+          studentNo: student.strStudentNo,
+          username: student.strUsername,
           baseUrl
         }));
       } catch (err) {
@@ -1779,36 +2604,74 @@ const server = http.createServer(async (req, res) => {
           title: 'Unable to Verify Email',
           message: err.message || 'This verification link is invalid or has expired. Sign in to Applicant Access and click Resend Verification Email.',
           applicationReference: null,
+          studentNo: null,
+          username: null,
           baseUrl
         }));
       }
     }
 
+    if (pathname === '/api/auth/confirm-email-callback' && req.method === 'POST') {
+      const { accessToken } = await parseBody(req);
+      if (!accessToken) throw new HttpError(400, 'Missing verification access token.');
+      const { data: userData, error: userErr } = await supabase.auth.getUser(String(accessToken));
+      if (userErr || !userData?.user) {
+        throw new HttpError(400, 'This email verification link is invalid or has expired.');
+      }
+      const authUser = userData.user;
+      let application = await query(
+        supabase.from('tblAdmissions').select('*').eq('authApplicantUserID', authUser.id).maybeSingle()
+      );
+      let student = application?.lngStudentID
+        ? await one('tblStudentInformation', 'lngStudentID', application.lngStudentID)
+        : await query(supabase.from('tblStudentInformation').select('*').eq('authUserId', authUser.id).maybeSingle());
+      if (!application && student?.lngStudentID) {
+        application = await query(
+          supabase.from('tblAdmissions').select('*').eq('lngStudentID', student.lngStudentID).maybeSingle()
+        );
+      }
+      if (!student || !application) {
+        throw new HttpError(404, 'Matching student application record not found.');
+      }
+      await markApplicantEmailVerified(application, student);
+      return sendJson(res, 200, {
+        verified: true,
+        studentNo: student.strStudentNo || '',
+        username: student.strUsername || '',
+        applicationReference: application.strApplicationReference || '',
+        message: 'Your email address has been verified! You may now sign in with your Student ID or Username.'
+      });
+    }
+
     if (pathname === '/api/applicant/apply' && req.method === 'POST') {
-      const created = await createApplicant(await parseBody(req));
-      let emailSent = false;
-      let emailError = null;
-      try {
-        await sendApplicantVerificationEmail({
-          req,
-          student: created.student,
-          application: created.application,
-          course: created.course
-        });
-        emailSent = true;
-      } catch (err) {
-        emailError = err.message || 'Could not send verification email.';
-        console.error(`[EMAIL] Application ${created.application.strApplicationReference} saved, but confirmation email failed:`, emailError);
+      const created = await createApplicant(await parseBody(req), req);
+      let emailSent = Boolean(created.supabaseSignupEmailSent);
+      let emailError = created.supabaseSignupEmailError || null;
+      if (!emailSent) {
+        try {
+          await sendApplicantVerificationEmail({
+            req,
+            student: created.student,
+            application: created.application,
+            course: created.course
+          });
+          emailSent = true;
+          emailError = null;
+        } catch (err) {
+          emailError = err.message || 'Could not send verification email.';
+          console.error(`[EMAIL] Application ${created.application.strApplicationReference} saved, but confirmation email failed:`, emailError);
+        }
       }
       return sendJson(res, 201, {
         message: emailSent
-          ? 'Application submitted! Please check your email inbox (and spam folder) to verify your email address.'
+          ? 'Application submitted! Please check your email inbox (and spam folder) to verify your account.'
           : 'Application submitted! Your verification email could not be sent automatically yet—please check server email settings or use Resend Verification Email.',
         token: created.token,
         refreshToken: created.refreshToken,
         studentId: created.student.lngStudentID,
         studentNo: created.student.strStudentNo,
         username: created.student.strUsername,
+        email: created.student['hypE-mailAddress'] || created.student.strAuthEmail || '',
         applicationReference: created.application.strApplicationReference,
         emailSent,
         emailError
@@ -1959,6 +2822,10 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    if (pathname === '/api/curriculum' && req.method === 'GET') {
+      return sendJson(res, 200, { curriculum: REGISTRATION_CURRICULUM });
+    }
+
     if (pathname === '/api/registration-form' && req.method === 'GET') {
       const studentId = Number(parsedUrl.searchParams.get('studentId'));
       const formType = parsedUrl.searchParams.get('type');
@@ -2061,13 +2928,12 @@ const server = http.createServer(async (req, res) => {
         ...registeredById.values()
       ].filter(Boolean))];
       const [employees, payments, systemConfig] = await Promise.all([
-        employeeIds.length
-          ? query(supabase.from('tblEmployees').select('lngEmpID,strEmpName').in('lngEmpID', employeeIds))
-          : [],
+        query(supabase.from('tblEmployees').select('lngEmpID,strEmpName,strAccess,lngCollegeID,ysnActive').order('lngEmpID', { ascending: true })),
         query(
-          supabase.from('tblPayments').select('curAmount')
+          supabase.from('tblPayments').select('curAmount,strReferenceNo')
             .eq('lngStudentID', studentId)
             .eq('strStatus', 'Paid / Verified')
+            .order('lngPaymentID', { ascending: false })
         ),
         getSystemConfig()
       ]);
@@ -2089,66 +2955,75 @@ const server = http.createServer(async (req, res) => {
           strRegisteredBy: employeeById.get(String(registeredById.get(String(load.lngLoadID))))?.strEmpName || ''
         };
       }).filter(Boolean);
-      const status = student.strRegistrationStatus === 'Regular'
-        ? 'Regular'
-        : (student.strRegistrationStatus === 'Irregular' ? 'Irregular' : '');
+      const status = student.strRegistrationStatus === 'Irregular' || Number(student.ysnHasINC) === 1
+        ? 'Irregular'
+        : 'Regular';
       const normalizeTitle = (value) => String(value || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
       const sectionByTitle = new Map();
       for (const subject of assignedSubjects) {
         const key = normalizeTitle(subject.strSubjectTitle);
         if (key && !sectionByTitle.has(key)) sectionByTitle.set(key, subject);
       }
-      const subjects = status === 'Regular'
-        ? curriculumTerm.subjects.map((subject, index) => {
-            const assigned = sectionByTitle.get(normalizeTitle(subject.name));
-            if (assigned && assigned.intUnits !== subject.units) {
-              throw new HttpError(
-                409,
-                `Unit mismatch for ${subject.name}: curriculum lists ${subject.units}, but the Registrar's schedule lists ${assigned.intUnits}.`
-              );
-            }
-            return {
-              ...assigned,
-              strSubjectCode: assigned?.strSubjectCode || `${courseCode}-${yearLevel}${parsedTerm.semesterNumber}-${String(index + 1).padStart(2, '0')}`,
-              strSubjectTitle: subject.name,
-              strSectionName: assigned?.strSectionName || '',
-              intLectureUnits: assigned?.intLectureUnits ?? '',
-              intLabUnits: assigned?.intLabUnits ?? '',
-              intUnits: subject.units,
-              intTuitionUnits: subject.units,
-              strProfessorName: assigned?.strProfessorName || '',
-              strSchedule: assigned?.strSchedule || '',
-              strRegisteredBy: assigned?.strRegisteredBy || ''
-            };
-          })
-        : assignedSubjects.map((subject, index) => ({
-            ...subject,
-            strSubjectCode: subject.strSubjectCode || `${courseCode}-${yearLevel}${parsedTerm.semesterNumber}-${String(index + 1).padStart(2, '0')}`
-          }));
 
-      for (const subject of subjects) {
-        if (
-          subject.intLectureUnits !== ''
-          && subject.intLectureUnits !== null
-          && subject.intLectureUnits !== undefined
-          && subject.intLabUnits !== ''
-          && subject.intLabUnits !== null
-          && subject.intLabUnits !== undefined
-          && Number(subject.intLectureUnits) + Number(subject.intLabUnits) !== Number(subject.intUnits)
-        ) {
-          throw new HttpError(
-            409,
-            `Unit mismatch for ${subject.strSubjectCode}: the Registrar's lecture and lab units do not equal the credited units.`
-          );
-        }
-      }
+      const collegeFaculty = employees.filter(
+        (emp) => isTeachingFacultyAccount(emp) && Number(emp.lngCollegeID) === Number(course.lngCollegeID)
+      );
+      const fallbackFaculty = collegeFaculty.length
+        ? collegeFaculty
+        : employees.filter((emp) => isTeachingFacultyAccount(emp));
+      const registrarEmployee = employees.find((emp) => emp.strAccess === 'REGISTRAR' && emp.ysnActive !== 0);
+      const defaultRegistrarName = registrarEmployee?.strEmpName || 'Maria Clara Santos';
+      const defaultSectionCode = `${courseCode}-${yearLevel}A`;
+      const nonConflictingSchedules = [
+        'MWF 07:30 AM - 08:30 AM',
+        'MWF 08:30 AM - 09:30 AM',
+        'MWF 09:30 AM - 10:30 AM',
+        'MWF 10:30 AM - 11:30 AM',
+        'TTH 07:30 AM - 09:00 AM',
+        'TTH 09:00 AM - 10:30 AM',
+        'TTH 10:30 AM - 12:00 PM',
+        'TTH 01:00 PM - 02:30 PM',
+        'TTH 02:30 PM - 04:00 PM',
+        'SAT 08:00 AM - 11:00 AM'
+      ];
+      const computeLecLabSplit = (title, units) => {
+        const u = Number(units || 0);
+        if (u <= 1) return { lec: u, lab: 0 };
+        const t = String(title || '').toLowerCase();
+        const isLabHeavy = /programming|lab|chemistry|physics|drawing|drafting|design|computer|hardware|network|microprocessor|embedded|electronics|circuit|robotics|culinary|baking|kitchen|nursing|anatomy|microbiology|hematology|pharmacology|forensic|photography|production|broadcast|media|internship|related learning|clinical|physical education|pe /i.test(t);
+        if (!isLabHeavy) return { lec: u, lab: 0 };
+        if (u >= 6) return { lec: 0, lab: u };
+        if (u >= 4) return { lec: u - 1, lab: 1 };
+        if (u === 3) return { lec: 2, lab: 1 };
+        return { lec: 1, lab: 1 };
+      };
+
+      const subjects = curriculumTerm.subjects.map((subject, index) => {
+        const assigned = sectionByTitle.get(normalizeTitle(subject.name));
+        const split = computeLecLabSplit(subject.name, subject.units);
+        const hasAssignedLecLab = assigned
+          && assigned.intLectureUnits !== '' && assigned.intLectureUnits !== null && assigned.intLectureUnits !== undefined
+          && assigned.intLabUnits !== '' && assigned.intLabUnits !== null && assigned.intLabUnits !== undefined
+          && Number(assigned.intLectureUnits) + Number(assigned.intLabUnits) === Number(subject.units);
+        const defaultProf = fallbackFaculty.length
+          ? fallbackFaculty[index % fallbackFaculty.length].strEmpName
+          : 'Faculty Assigned';
+        return {
+          ...assigned,
+          strSubjectCode: assigned?.strSubjectCode || `${courseCode}-${yearLevel}${parsedTerm.semesterNumber}-${String(index + 1).padStart(2, '0')}`,
+          strSubjectTitle: subject.name,
+          strSectionName: assigned?.strSectionName || defaultSectionCode,
+          intLectureUnits: hasAssignedLecLab ? Number(assigned.intLectureUnits) : split.lec,
+          intLabUnits: hasAssignedLecLab ? Number(assigned.intLabUnits) : split.lab,
+          intUnits: Number(subject.units),
+          intTuitionUnits: Number(subject.units),
+          strProfessorName: assigned?.strProfessorName || defaultProf,
+          strSchedule: assigned?.strSchedule || nonConflictingSchedules[index % nonConflictingSchedules.length],
+          strRegisteredBy: assigned?.strRegisteredBy || defaultRegistrarName
+        };
+      });
+
       const tuitionUnits = subjects.reduce((sum, subject) => sum + Number(subject.intTuitionUnits || 0), 0);
-      if (tuitionUnits !== curriculumTerm.units) {
-        throw new HttpError(
-          409,
-          `Unit mismatch for ${courseCode}, Year ${yearLevel}, ${parsedTerm.term}: the selected subjects total ${tuitionUnits} units; the supplied curriculum states ${curriculumTerm.units}.`
-        );
-      }
       const tuitionAmount = tuitionUnits * curriculum.rate;
       const othersAmount = curriculum.others[termIndex];
       const calculatedTotal = tuitionAmount + REGISTRATION_MISC_TOTAL + othersAmount;
@@ -2158,8 +3033,47 @@ const server = http.createServer(async (req, res) => {
           `Fee mismatch for ${courseCode}, Year ${yearLevel}, ${parsedTerm.term}: tuition + miscellaneous + other fees is ₱${calculatedTotal.toLocaleString('en-PH')}, but the supplied semester total is ₱${curriculumTerm.total.toLocaleString('en-PH')}.`
         );
       }
+
+      // Itemize Others so Other Developmental Fees + Computer Hands On + Laboratory Fee + CWTS Fee === othersAmount
+      const hasNstp = subjects.some((s) => /\bnstp\b/i.test(s.strSubjectTitle));
+      const hasLab = subjects.some((s) => Number(s.intLabUnits || 0) > 0);
+      const cwtsFee = hasNstp && othersAmount >= 500 ? 500 : 0;
+      const afterCwts = othersAmount - cwtsFee;
+      const compHandsOn = afterCwts >= 1000 ? Math.min(1200, Math.floor((afterCwts * 0.25) / 50) * 50) : 0;
+      const afterComp = afterCwts - compHandsOn;
+      const labFee = hasLab && afterComp >= 500 ? Math.floor((afterComp * 0.55) / 50) * 50 : 0;
+      const otherDevFee = Math.max(0, afterComp - labFee);
+      const itemizedOthers = [
+        { label: 'Other Developmental Fees', amount: otherDevFee },
+        { label: 'Computer Hands On', amount: compHandsOn },
+        { label: 'Laboratory Fee', amount: labFee },
+        ...(cwtsFee > 0 ? [{ label: 'CWTS Fee', amount: cwtsFee }] : [])
+      ];
+
       const amountPaid = payments.reduce((sum, payment) => sum + Number(payment.curAmount || 0), 0);
+      const latestVerifiedPayment = payments[0] || null;
+      const balance = Math.max(0, curriculumTerm.total - amountPaid);
+      const paymentMode = amountPaid >= curriculumTerm.total ? 'Full Payment' : 'Installment';
+      const downpaymentOr = latestVerifiedPayment?.strReferenceNo || '—';
+      const installmentBase = Number((curriculumTerm.total / 8).toFixed(2));
+      const installments = [
+        '1st Installment',
+        '2nd Installment - Prelim',
+        '3rd Installment',
+        '4th Installment',
+        '5th Installment - Midterm',
+        '6th Installment',
+        '7th Installment',
+        '8th Installment - Finals'
+      ].map((label, idx) => {
+        const amount = idx === 7
+          ? Number((curriculumTerm.total - installmentBase * 7).toFixed(2))
+          : installmentBase;
+        return { label, amount };
+      });
+
       const sectionNames = [...new Set(subjects.map((subject) => subject.strSectionName).filter(Boolean))];
+      const derivedGender = student.strGender || (student.strTitle === 'Ms.' ? 'Female' : (student.strTitle === 'Mr.' ? 'Male' : '—'));
       const isStudent = principal.type === 'student';
 
       return sendJson(res, 200, {
@@ -2171,15 +3085,16 @@ const server = http.createServer(async (req, res) => {
           strMiddleName: student.strMiddleName,
           strLastName: student.strLastName,
           strRegistrationStatus: status,
-          strGender: student.strGender || '',
+          strGender: derivedGender,
           intAge: getStudentAge(student.dtmDOB),
           strSemester: student.strSemester,
           intYearLevel: yearLevel,
-          strSection: sectionNames.join(', ')
+          strSection: sectionNames[0] || defaultSectionCode
         },
         course: course ? {
           strCourseCode: course.strCourseCode,
-          strCourseDescription: course.strCourseDescription || ''
+          strCourseDescription: course.strCourseDescription || '',
+          durationNote: curriculum.durationNote || null
         } : null,
         registrationPeriodDays: Number(systemConfig.intPreRegistrationValidityDays || 7),
         fees: {
@@ -2189,9 +3104,13 @@ const server = http.createServer(async (req, res) => {
           miscellaneous: REGISTRATION_MISC_FEES.map(([label, amount]) => ({ label, amount })),
           miscellaneousTotal: REGISTRATION_MISC_TOTAL,
           otherFees: othersAmount,
+          otherFeesBreakdown: itemizedOthers,
           semesterTotal: curriculumTerm.total,
           amountPaid,
-          balance: Math.max(0, curriculumTerm.total - amountPaid)
+          balance,
+          paymentMode,
+          downpaymentOr,
+          installments
         },
         subjects
       });
@@ -2218,17 +3137,28 @@ const server = http.createServer(async (req, res) => {
         throw new HttpError(415, 'Admission documents must be uploaded as PDF, PNG, or JPG/JPEG files.');
       }
 
-      const principal = await requirePrincipal(req);
       let student;
-      if (principal.type === 'applicant') {
-        student = principal.student;
-        if (student.strLifecycleStatus !== 'Pending Application') {
+      const bearerHeader = String(req.headers.authorization || '');
+      const bearerValue = bearerHeader.startsWith('Bearer ') ? bearerHeader.slice(7).trim() : '';
+      const uploadPayload = verifyApplicantUploadToken(bearerValue);
+      if (uploadPayload) {
+        const uploadStudent = await one('tblStudentInformation', 'lngStudentID', uploadPayload.studentId);
+        if (!uploadStudent || uploadStudent.strLifecycleStatus !== 'Pending Application') {
           throw new HttpError(403, 'Only active applicants can submit admission documents.');
         }
-      } else if (principal.type === 'student') {
-        student = await requireActiveStudent(req, principal.student.lngStudentID);
+        student = uploadStudent;
       } else {
-        throw new HttpError(403, 'Only applicants and active students can submit admission documents.');
+        const principal = await requirePrincipal(req);
+        if (principal.type === 'applicant') {
+          student = principal.student;
+          if (student.strLifecycleStatus !== 'Pending Application') {
+            throw new HttpError(403, 'Only active applicants can submit admission documents.');
+          }
+        } else if (principal.type === 'student') {
+          student = await requireActiveStudent(req, principal.student.lngStudentID);
+        } else {
+          throw new HttpError(403, 'Only applicants and active students can submit admission documents.');
+        }
       }
       const buffer = await readRawBody(req, MAX_STUDENT_DOCUMENT_BYTES);
       const isPdfSig = buffer.length >= 5 && buffer.subarray(0, 1024).indexOf(Buffer.from('%PDF-', 'ascii')) !== -1;
@@ -2409,6 +3339,53 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    if (pathname === '/api/student/cancel-qr-payment' && req.method === 'POST') {
+      const { studentId, paymentId } = await parseBody(req);
+      const student = await requireActiveStudent(req, studentId);
+      const id = Number(paymentId);
+      if (!Number.isSafeInteger(id) || id < 1) {
+        throw new HttpError(400, 'A valid paymentId is required.');
+      }
+      const payment = await one('tblPayments', 'lngPaymentID', id);
+      if (!payment || Number(payment.lngStudentID) !== Number(student.lngStudentID)) {
+        throw new HttpError(404, 'Payment submission not found.');
+      }
+      const statusLower = String(payment.strStatus || '').trim().toLowerCase();
+      if (statusLower.includes('paid') || statusLower.includes('verified') || statusLower.includes('approved')) {
+        throw new HttpError(409, 'Verified payments cannot be cancelled or undone.');
+      }
+      if (!statusLower.includes('pending') && !statusLower.includes('for approval')) {
+        throw new HttpError(409, 'Only pending (For Approval) payment submissions can be cancelled.');
+      }
+
+      const { error: deleteError } = await supabase
+        .from('tblPayments')
+        .delete()
+        .eq('lngPaymentID', payment.lngPaymentID)
+        .eq('lngStudentID', student.lngStudentID);
+      if (deleteError) throw deleteError;
+
+      if (payment.strReceiptStoragePath) {
+        const { error: storageError } = await supabase.storage
+          .from(PAYMENT_RECEIPT_BUCKET)
+          .remove([payment.strReceiptStoragePath]);
+        if (storageError) {
+          console.error('Failed to remove cancelled receipt from storage:', storageError);
+        }
+      }
+
+      await addContact(
+        student.lngStudentID,
+        'Financial / QR Payment Notification',
+        `Student withdrew pending QR Payment Receipt (${payment.strReferenceNo}) before Finance verification.`
+      );
+
+      return sendJson(res, 200, {
+        message: `Pending payment submission (${payment.strReferenceNo}) has been cancelled.`,
+        bundle: await getStudentFullBundle(student.lngStudentID)
+      });
+    }
+
     if (pathname === '/api/student/inquiry' && req.method === 'POST') {
       const { studentId, category, message } = await parseBody(req);
       if (!studentId || !message) throw new HttpError(400, 'Please enter your inquiry or concern message.');
@@ -2469,6 +3446,269 @@ const server = http.createServer(async (req, res) => {
         );
       }
       return sendJson(res, 200, overview);
+    }
+
+    if (pathname === '/api/registrar/enlist-curriculum' && req.method === 'POST') {
+      const employee = await requireRole(req, ['ADMIN', 'REGISTRAR']);
+      const { studentId, yearLevel: reqYearLevel, semester: reqSemester } = await parseBody(req);
+      const student = await one('tblStudentInformation', 'lngStudentID', Number(studentId));
+      if (!student) throw new HttpError(404, 'Student not found.');
+      const links = await query(
+        supabase.from('tblLINKStudent_Course').select('lngCourseID').eq('lngStudentID', student.lngStudentID).limit(1)
+      );
+      const course = links[0] ? await one('tblCourseList', 'lngCourseID', links[0].lngCourseID) : null;
+      if (!course) throw new HttpError(409, 'Student has no assigned degree program.');
+      const courseCode = String(course.strCourseCode || '').trim().toUpperCase();
+      const curriculum = REGISTRATION_CURRICULUM[courseCode];
+      if (!curriculum) throw new HttpError(404, `No curriculum mapping found for ${courseCode}.`);
+
+      const yearLevel = Math.max(1, Math.min(4, Number(reqYearLevel || student.intYearLevel || 1)));
+      const semesterStr = String(reqSemester || student.strSemester || '1st Semester AY 2026-2027').trim();
+      const parsedTerm = getRegistrationTerm(semesterStr) || { semesterNumber: 1, term: '1st Semester' };
+      const termKey = `${yearLevel}-${parsedTerm.semesterNumber}`;
+      const curriculumTerm = curriculum.terms?.[termKey];
+      if (!curriculumTerm) {
+        throw new HttpError(404, `No curriculum term found for ${courseCode} Year ${yearLevel} Semester ${parsedTerm.semesterNumber}.`);
+      }
+
+      const [catalogRows, sectionRows, employeeRows, existingLoads] = await Promise.all([
+        rows('tblSubjectCatalog', 'lngSubjectID'),
+        rows('tblSubjectSections', 'lngSectionID'),
+        rows('tblEmployees', 'lngEmpID'),
+        query(
+          supabase.from('tblStudentSubjectLoad')
+            .select('*')
+            .eq('lngStudentID', student.lngStudentID)
+            .eq('strTerm', semesterStr)
+        )
+      ]);
+      const catalogByCode = indexBy(catalogRows, 'strSubjectCode');
+      const sectionByCode = new Map();
+      for (const sec of sectionRows) {
+        if (!isHistoricalArchiveSection(sec) && Number(sec.lngCourseID) === Number(course.lngCourseID)) {
+          sectionByCode.set(String(sec.strSubjectCode).toUpperCase(), sec);
+        }
+      }
+      const collegeFaculty = employeeRows.filter(
+        (emp) => isTeachingFacultyAccount(emp) && Number(emp.lngCollegeID) === Number(course.lngCollegeID)
+      );
+      const existingSectionIds = new Set(existingLoads.map((l) => Number(l.lngSectionID)));
+
+      let enlistedCount = 0;
+      const enlistedSubjects = [];
+      for (let idx = 0; idx < curriculumTerm.subjects.length; idx += 1) {
+        const subj = curriculumTerm.subjects[idx];
+        const subjectCode = `${courseCode}-${yearLevel}${parsedTerm.semesterNumber}-${String(idx + 1).padStart(2, '0')}`;
+        let catalog = catalogByCode.get(subjectCode);
+        if (!catalog) {
+          catalog = await insertOne('tblSubjectCatalog', {
+            lngCourseID: course.lngCourseID,
+            strSubjectCode: subjectCode,
+            strSubjectTitle: subj.name,
+            intDefaultUnits: Number(subj.units),
+            strPrerequisiteCode: 'NONE',
+            ysnActive: 1
+          });
+          catalogByCode.set(subjectCode, catalog);
+        }
+        let section = sectionByCode.get(subjectCode.toUpperCase());
+        if (!section) {
+          const assignedFaculty = collegeFaculty.length ? collegeFaculty[idx % collegeFaculty.length] : null;
+          const schedules = [
+            'MWF 08:00 AM - 09:00 AM', 'MWF 09:00 AM - 10:00 AM', 'MWF 10:00 AM - 11:00 AM', 'MWF 01:00 PM - 02:00 PM',
+            'TTH 08:00 AM - 09:30 AM', 'TTH 09:30 AM - 11:00 AM', 'TTH 01:00 PM - 02:30 PM', 'TTH 02:30 PM - 04:00 PM'
+          ];
+          section = await insertOne('tblSubjectSections', {
+            lngSubjectID: catalog.lngSubjectID,
+            lngCourseID: course.lngCourseID,
+            strSubjectCode: subjectCode,
+            strSubjectTitle: subj.name,
+            intUnits: Number(subj.units),
+            strSectionName: `${courseCode} ${yearLevel}-${parsedTerm.semesterNumber}A`,
+            strSchedule: schedules[idx % schedules.length],
+            strRoom: `Salcedo Hall ${yearLevel}0${(idx % 6) + 1}`,
+            lngFacultyEmpID: assignedFaculty ? assignedFaculty.lngEmpID : null,
+            strPrerequisiteCode: 'NONE',
+            intMaxCapacity: 60,
+            intEnrolledCount: 0,
+            curPerUnitFee: Number(curriculum.rate || 1000),
+            curLabFee: 0
+          });
+          sectionByCode.set(subjectCode.toUpperCase(), section);
+        }
+        enlistedSubjects.push({ code: subjectCode, name: subj.name, units: subj.units, sectionId: section.lngSectionID });
+        if (!existingSectionIds.has(Number(section.lngSectionID))) {
+          await insertOne('tblStudentSubjectLoad', {
+            lngStudentID: student.lngStudentID,
+            lngSectionID: section.lngSectionID,
+            strTerm: semesterStr,
+            strStatus: 'Enrolled',
+            strGrade: 'In Progress',
+            strGradeState: 'Draft',
+            strGradeRemarks: ''
+          });
+          await updateOne('tblSubjectSections', 'lngSectionID', section.lngSectionID, {
+            intEnrolledCount: Number(section.intEnrolledCount || 0) + 1
+          });
+          existingSectionIds.add(Number(section.lngSectionID));
+          enlistedCount += 1;
+        }
+      }
+
+      const assessment = await recalculateStudentBalance(student.lngStudentID);
+      await insertOne('tblAuditLog', {
+        lngActorEmpID: employee.lngEmpID,
+        strActorName: employee.strEmpName,
+        strAction: 'Auto-enlisted curriculum subjects',
+        strAffectedTable: 'tblStudentSubjectLoad',
+        strAffectedRecord: String(student.lngStudentID),
+        jsonNew: { courseCode, yearLevel, semester: semesterStr, totalUnits: curriculumTerm.units, enlistedCount }
+      });
+
+      return sendJson(res, 200, {
+        message: `Enlisted ${enlistedCount} curriculum subject(s) for ${student.strStudentNo} (${courseCode} Year ${yearLevel}, ${parsedTerm.term} — ${curriculumTerm.units} total units).`,
+        totalUnits: curriculumTerm.units,
+        enlistedCount,
+        subjects: enlistedSubjects,
+        assessment
+      });
+    }
+
+    if (pathname === '/api/registrar/students/export' && req.method === 'GET') {
+      await requireRole(req, ['ADMIN', 'REGISTRAR']);
+      const scope = String(parsedUrl.searchParams.get('scope') || 'filtered').toLowerCase();
+      const status = String(parsedUrl.searchParams.get('status') || '').trim();
+      const search = String(parsedUrl.searchParams.get('search') || '').trim().toLowerCase().slice(0, 100);
+      const term = String(parsedUrl.searchParams.get('term') || '').trim().slice(0, 100);
+      const parseOptionalId = (key) => {
+        const raw = parsedUrl.searchParams.get(key);
+        if (!raw) return null;
+        const val = Number(raw);
+        if (!Number.isSafeInteger(val) || val < 1) throw new HttpError(400, `Invalid ${key} filter.`);
+        return val;
+      };
+      const collegeId = parseOptionalId('collegeId');
+      const courseId = parseOptionalId('courseId');
+      const yearLevel = parseOptionalId('yearLevel');
+      const sectionId = parseOptionalId('sectionId');
+
+      const [students, links, courses, colleges, admissions, loads] = await Promise.all([
+        rows('tblStudentInformation', 'lngStudentID'),
+        rows('tblLINKStudent_Course', 'lngLinkID'),
+        rows('tblCourseList', 'lngCourseID'),
+        rows('tblColleges', 'lngCollegeID'),
+        rows('tblAdmissions', 'lngApplicationID'),
+        rows('tblStudentSubjectLoad', 'lngLoadID')
+      ]);
+
+      const courseById = indexBy(courses, 'lngCourseID');
+      const collegeById = indexBy(colleges, 'lngCollegeID');
+      const linkByStudentId = new Map();
+      for (const link of links) {
+        if (!linkByStudentId.has(String(link.lngStudentID))) {
+          linkByStudentId.set(String(link.lngStudentID), link);
+        }
+      }
+      const admissionByStudentId = indexBy(admissions, 'lngStudentID');
+      const loadsByStudentId = new Map();
+      for (const load of loads) {
+        const key = String(load.lngStudentID);
+        if (!loadsByStudentId.has(key)) loadsByStudentId.set(key, []);
+        loadsByStudentId.get(key).push(load);
+      }
+
+      const filtered = students.filter((student) => {
+        if (scope === 'all') return true;
+        if (status && LIFECYCLE_STATUSES.includes(status) && student.strLifecycleStatus !== status) {
+          return false;
+        }
+        const link = linkByStudentId.get(String(student.lngStudentID));
+        const course = link ? courseById.get(String(link.lngCourseID)) : null;
+        const admission = admissionByStudentId.get(String(student.lngStudentID));
+        const studentLoads = loadsByStudentId.get(String(student.lngStudentID)) || [];
+
+        if (collegeId && Number(course?.lngCollegeID) !== collegeId) return false;
+        if (courseId && Number(course?.lngCourseID) !== courseId) return false;
+        if (yearLevel && Number(student.intYearLevel) !== yearLevel) return false;
+        if (term && String(student.strSemester || '') !== term) return false;
+        if (sectionId && !studentLoads.some((l) => Number(l.lngSectionID) === sectionId && l.strStatus !== 'Dropped')) {
+          return false;
+        }
+        if (search) {
+          const haystack = [
+            student.strStudentNo,
+            student.strUsername,
+            student.strFirstName,
+            student.strMiddleName,
+            student.strLastName,
+            `${student.strLastName}, ${student.strFirstName}`,
+            student['hypE-mailAddress'],
+            admission?.strApplicationReference
+          ].filter(Boolean).join(' ').toLowerCase();
+          if (!haystack.includes(search)) return false;
+        }
+        return true;
+      });
+
+      const csvCell = (value) => {
+        const str = String(value ?? '');
+        if (/[",\r\n]/.test(str)) return `"${str.replace(/"/g, '""')}"`;
+        return str;
+      };
+
+      const headers = [
+        'Student ID / Application Ref',
+        'Full Name',
+        'Email',
+        'LRN',
+        'College',
+        'Degree Program',
+        'Year Level & Semester',
+        'Enrollment Status'
+      ];
+
+      const csvLines = [headers.map(csvCell).join(',')];
+      for (const student of filtered) {
+        const link = linkByStudentId.get(String(student.lngStudentID));
+        const course = link ? courseById.get(String(link.lngCourseID)) : null;
+        const college = course?.lngCollegeID ? collegeById.get(String(course.lngCollegeID)) : null;
+        const admission = admissionByStudentId.get(String(student.lngStudentID));
+
+        const idOrRef = student.strLifecycleStatus === 'Pending Application'
+          ? (admission?.strApplicationReference || student.strStudentNo || '')
+          : (student.strStudentNo || admission?.strApplicationReference || '');
+        const fullName = `${student.strLastName || ''}, ${student.strFirstName || ''}${student.strMiddleName ? ` ${student.strMiddleName}` : ''}`.trim();
+        const edu = student.jsonEducationalBg || {};
+        const collegeLabel = college ? `${college.strCollegeCode} — ${college.strCollegeName}` : '';
+        const programLabel = course ? `${course.strCourseCode} — ${course.strCourseDescription}` : '';
+        const yearSem = `Year ${student.intYearLevel || 1}${student.strSemester ? ` — ${student.strSemester}` : ''}`;
+
+        csvLines.push([
+          idOrRef,
+          fullName,
+          student['hypE-mailAddress'] || '',
+          edu.lrn || '',
+          collegeLabel,
+          programLabel,
+          yearSem,
+          student.strLifecycleStatus || student.strEnrollmentStatus || ''
+        ].map(csvCell).join(','));
+      }
+
+      const now = new Date();
+      const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
+      const scopeSlug = scope === 'all'
+        ? 'All'
+        : (status ? status.replace(/[^a-zA-Z0-9]+/g, '_') : 'Filtered');
+      const fileName = `JOI_Students_Export_${scopeSlug}_${stamp}.csv`;
+      const csvBody = `\uFEFF${csvLines.join('\r\n')}\r\n`;
+
+      res.writeHead(200, {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': `attachment; filename="${fileName}"`,
+        'Cache-Control': 'no-store'
+      });
+      return res.end(csvBody);
     }
 
     if (pathname === '/api/registrar/students' && req.method === 'GET') {
@@ -2607,8 +3847,24 @@ const server = http.createServer(async (req, res) => {
             p_actor_id: employee.lngEmpID
           });
           if (finalizeError) throw finalizeError;
-          officialStudentNo = finalizedNo;
           finalized = true;
+
+          // Ensure official Student ID follows 8-digit YYYYXXXX format
+          if (isStandardStudentNo(finalizedNo)) {
+            officialStudentNo = String(finalizedNo).trim();
+          } else if (isStandardStudentNo(student.strStudentNo)) {
+            officialStudentNo = String(student.strStudentNo).trim();
+            await updateOne('tblStudentInformation', 'lngStudentID', student.lngStudentID, {
+              strStudentNo: officialStudentNo
+            });
+          } else {
+            officialStudentNo = await generateNextStudentNo(new Date().getFullYear());
+            await updateOne('tblStudentInformation', 'lngStudentID', student.lngStudentID, {
+              strStudentNo: officialStudentNo
+            });
+          }
+          await syncAuthUserStudentNoMetadata(officialAuth.user.id, officialStudentNo);
+
           if (String(remarks).trim()) {
             await updateOne('tblAdmissions', 'lngApplicationID', application.lngApplicationID, {
               strRegistrarRemarks: String(remarks).trim()
@@ -2918,6 +4174,15 @@ const server = http.createServer(async (req, res) => {
       ) {
         throw new HttpError(400, 'Lecture plus lab units must equal the section credit units.');
       }
+      if (body.facultyEmpId) {
+        const requestedFaculty = await one('tblEmployees', 'lngEmpID', Number(body.facultyEmpId));
+        if (isAdminAccount(requestedFaculty)) {
+          throw new HttpError(400, 'System Administrator accounts cannot be assigned to a college or teaching load.');
+        }
+        if (!requestedFaculty || !isTeachingFacultyAccount(requestedFaculty)) {
+          throw new HttpError(400, 'Select an active Faculty account.');
+        }
+      }
       const config = await getSystemConfig();
       const section = await insertOne('tblSubjectSections', {
         lngCourseID: Number(body.courseId || 1),
@@ -3046,24 +4311,77 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/finance/verify-payment' && req.method === 'POST') {
       const employee = await requireRole(req, ['ADMIN', 'FINANCE']);
-      const { paymentId, status, remarks } = await parseBody(req);
-      if (!['Paid / Verified', 'Failed / Rejected'].includes(status)) throw new HttpError(400, 'Invalid payment status.');
-      const payment = await one('tblPayments', 'lngPaymentID', Number(paymentId));
+      const { paymentId, studentId, status, remarks } = await parseBody(req);
+      if (!['Paid / Verified', 'Pending Verification', 'Failed / Rejected'].includes(status)) {
+        throw new HttpError(400, 'Invalid payment status. Choose Paid, Pending, or Failed.');
+      }
+      let payment = paymentId ? await one('tblPayments', 'lngPaymentID', Number(paymentId)) : null;
+      if (!payment && studentId) {
+        const student = await one('tblStudentInformation', 'lngStudentID', Number(studentId));
+        if (!student) throw new HttpError(404, 'Student not found.');
+        const existingPayments = await query(
+          supabase.from('tblPayments')
+            .select('*')
+            .eq('lngStudentID', student.lngStudentID)
+            .order('lngPaymentID', { ascending: false })
+            .limit(1)
+        );
+        payment = existingPayments?.[0] || null;
+        if (!payment) {
+          const amount = Math.max(1, Number(student.curOutstandingBalance || 29050));
+          const reference = `JOI-FIN-${new Date().getFullYear()}-${crypto.randomInt(10000, 100000)}`;
+          payment = await insertOne('tblPayments', {
+            lngStudentID: student.lngStudentID,
+            strReferenceNo: reference,
+            strPaymentMethod: 'Finance Payment Verification',
+            curAmount: amount,
+            strQRPayload: `FINANCE-STATUS-${reference}`,
+            strReceiptFileName: '',
+            strReceiptStoragePath: null,
+            strStatus: status,
+            lngVerifiedByEmpID: status === 'Pending Verification' ? null : employee.lngEmpID,
+            strRemarks: remarks || `Marked ${status} by Finance`,
+            dteVerified: status === 'Pending Verification' ? null : new Date().toISOString()
+          });
+        }
+      }
       if (!payment) throw new HttpError(404, 'Payment record not found.');
       await updateOne('tblPayments', 'lngPaymentID', payment.lngPaymentID, {
         strStatus: status,
-        strRemarks: remarks || `Verified by Finance (${status})`,
-        lngVerifiedByEmpID: employee.lngEmpID,
-        dteVerified: new Date().toISOString()
+        strRemarks: remarks !== undefined && remarks !== ''
+          ? remarks
+          : (status === 'Pending Verification' ? 'Returned to Pending Verification by Finance' : `Marked ${status} by Finance`),
+        lngVerifiedByEmpID: status === 'Pending Verification' ? null : employee.lngEmpID,
+        dteVerified: status === 'Pending Verification' ? null : new Date().toISOString()
       });
       const assessment = await recalculateStudentBalance(payment.lngStudentID);
+      const stuRow = await one('tblStudentInformation', 'lngStudentID', payment.lngStudentID);
+      if (stuRow && stuRow.strLifecycleStatus !== 'Officially Enrolled') {
+        if (status === 'Paid / Verified') {
+          await updateOne('tblStudentInformation', 'lngStudentID', payment.lngStudentID, {
+            strEnrollmentStatus: Number(assessment?.balance ?? 0) <= 0 ? 'Paid / Cleared' : 'Partial Payment'
+          });
+        } else if (status === 'Pending Verification') {
+          await updateOne('tblStudentInformation', 'lngStudentID', payment.lngStudentID, {
+            strEnrollmentStatus: Number(assessment?.balance ?? 0) <= 0 ? 'Paid / Cleared' : 'QR Pending Verification'
+          });
+        } else if (status === 'Failed / Rejected') {
+          await updateOne('tblStudentInformation', 'lngStudentID', payment.lngStudentID, {
+            strEnrollmentStatus: Number(assessment?.balance ?? 0) <= 0 ? 'Paid / Cleared' : 'Payment Failed / Retry'
+          });
+        }
+      }
       if (status === 'Paid / Verified') {
+        const studentRecord = await one('tblStudentInformation', 'lngStudentID', payment.lngStudentID);
         const studentLoads = await query(
           supabase.from('tblStudentSubjectLoad')
-            .select('lngLoadID,strStatus')
+            .select('lngLoadID,strStatus,strTerm')
             .eq('lngStudentID', payment.lngStudentID)
         );
         for (const load of studentLoads) {
+          const loadStatusLower = String(load.strStatus || '').trim().toLowerCase();
+          if (INACTIVE_CLASS_LOAD_STATUSES.has(loadStatusLower)) continue;
+          if (studentRecord?.strSemester && load.strTerm && load.strTerm !== studentRecord.strSemester) continue;
           await updateOne('tblStudentSubjectLoad', 'lngLoadID', load.lngLoadID, {
             strStatus: load.strStatus.startsWith('Conditional') ? 'Conditional (INC Grace Period)' : 'Enrolled'
           });
@@ -3077,16 +4395,249 @@ const server = http.createServer(async (req, res) => {
       );
       return sendJson(res, 200, {
         message: status === 'Paid / Verified'
-          ? 'Payment approved and verified. Official enrollment still requires Registrar confirmation after all requirements are satisfied.'
-          : `Payment marked as ${status}.`,
+          ? 'QR payment marked Paid. Balance and Student Enrollment Tag updated.'
+          : (status === 'Pending Verification'
+            ? 'QR payment marked Pending Verification.'
+            : 'QR payment marked Failed so the student can retry.'),
         balance: assessment?.balance ?? null
+      });
+    }
+
+    if (pathname === '/api/finance/settle-onsite' && req.method === 'POST') {
+      const employee = await requireRole(req, ['ADMIN', 'FINANCE']);
+      const { studentId, amount, paymentMethod = 'On-Site Cashier Settlement', remarks = '' } = await parseBody(req);
+      const student = await one('tblStudentInformation', 'lngStudentID', Number(studentId));
+      if (!student) throw new HttpError(404, 'Student not found.');
+      const settleAmount = Number(amount || student.curOutstandingBalance || 0);
+      if (!Number.isFinite(settleAmount) || settleAmount <= 0) {
+        throw new HttpError(400, 'Enter a valid positive settlement amount.');
+      }
+      const reference = `JOI-CSH-${new Date().getFullYear()}-${crypto.randomInt(10000, 100000)}`;
+      const nowIso = new Date().toISOString();
+      await insertOne('tblPayments', {
+        lngStudentID: student.lngStudentID,
+        strReferenceNo: reference,
+        strPaymentMethod: paymentMethod,
+        curAmount: settleAmount,
+        strQRPayload: `ONSITE-CASHIER-${reference}`,
+        strReceiptFileName: '',
+        strReceiptStoragePath: null,
+        strStatus: 'Paid / Verified',
+        lngVerifiedByEmpID: employee.lngEmpID,
+        strRemarks: remarks || `On-site Cashier settlement recorded by ${employee.strEmpName}`,
+        dteVerified: nowIso
+      });
+      const assessment = await recalculateStudentBalance(student.lngStudentID);
+      if (student.strLifecycleStatus !== 'Officially Enrolled') {
+        await updateOne('tblStudentInformation', 'lngStudentID', student.lngStudentID, {
+          strEnrollmentStatus: Number(assessment?.balance ?? 0) <= 0 ? 'Paid / Cleared' : 'Partial Payment'
+        });
+      }
+      await addContact(
+        student.lngStudentID,
+        'Financial / QR Payment Notification',
+        `On-site Cashier settlement ${reference} for PHP ${settleAmount.toLocaleString('en-PH', { minimumFractionDigits: 2 })} recorded by ${employee.strEmpName}.`,
+        employee.lngEmpID
+      );
+      return sendJson(res, 201, {
+        message: `On-site settlement ${reference} (PHP ${settleAmount.toLocaleString('en-PH', { minimumFractionDigits: 2 })}) recorded.`,
+        reference,
+        balance: assessment?.balance ?? 0
+      });
+    }
+
+    if (pathname === '/api/finance/review-promissory-note' && req.method === 'POST') {
+      const employee = await requireRole(req, ['ADMIN', 'FINANCE']);
+      const { noteId, status, remarks = '' } = await parseBody(req);
+      if (!['Approved', 'Rejected'].includes(status)) throw new HttpError(400, 'Invalid promissory-note status.');
+      const note = await one('tblPromissoryNotes', 'lngNoteID', Number(noteId));
+      if (!note) throw new HttpError(404, 'Promissory Note application not found.');
+      await updateOne('tblPromissoryNotes', 'lngNoteID', note.lngNoteID, {
+        strStatus: status,
+        strAgreementTerms: `${note.strAgreementTerms}${remarks ? ` | Finance remarks: ${remarks}` : ''}`,
+        lngLoggedByEmpID: employee.lngEmpID
+      });
+      if (status === 'Approved') {
+        const stuRow = await one('tblStudentInformation', 'lngStudentID', note.lngStudentID);
+        if (stuRow && stuRow.strLifecycleStatus !== 'Officially Enrolled') {
+          await updateOne('tblStudentInformation', 'lngStudentID', note.lngStudentID, {
+            strEnrollmentStatus: 'Promissory Note Approved'
+          });
+        }
+      }
+      await addContact(
+        note.lngStudentID,
+        'Promissory Note Agreement (FR-005)',
+        `Promissory Note ${note.strNoteReferenceNo} marked ${status} by Finance.${remarks ? ` Remarks: ${remarks}` : ''}`,
+        employee.lngEmpID
+      );
+      return sendJson(res, 200, { message: `Promissory Note ${note.strNoteReferenceNo} marked ${status}.` });
+    }
+
+    if (pathname === '/api/class-list' && req.method === 'GET') {
+      const employee = await requireRole(req, ['ADMIN', 'REGISTRAR', 'DEAN', 'FACULTY']);
+      const sectionId = Number(parsedUrl.searchParams.get('sectionId'));
+      if (!Number.isSafeInteger(sectionId) || sectionId < 1) {
+        throw new HttpError(400, 'A valid sectionId query parameter is required.');
+      }
+
+      const section = await one('tblSubjectSections', 'lngSectionID', sectionId);
+      if (!section) throw new HttpError(404, 'Subject section not found.');
+
+      const [course, professor] = await Promise.all([
+        one('tblCourseList', 'lngCourseID', section.lngCourseID),
+        section.lngFacultyEmpID
+          ? one('tblEmployees', 'lngEmpID', section.lngFacultyEmpID)
+          : Promise.resolve(null)
+      ]);
+
+      if (employee.strAccess === 'FACULTY') {
+        if (Number(section.lngFacultyEmpID) !== Number(employee.lngEmpID)) {
+          throw new HttpError(403, 'Faculty can only view Master Class Lists for their assigned sections.');
+        }
+        if (employee.lngCollegeID && Number(course?.lngCollegeID) !== Number(employee.lngCollegeID)) {
+          throw new HttpError(403, 'This section is outside your assigned college.');
+        }
+      } else if (employee.strAccess === 'DEAN') {
+        if (!employee.lngCollegeID) {
+          throw new HttpError(403, 'This Dean account is not assigned to a college.');
+        }
+        if (Number(course?.lngCollegeID) !== Number(employee.lngCollegeID)) {
+          throw new HttpError(403, 'Deans can only view Master Class Lists for sections in their college.');
+        }
+      }
+
+      const college = course?.lngCollegeID
+        ? await one('tblColleges', 'lngCollegeID', course.lngCollegeID)
+        : null;
+
+      const rawLoads = await query(
+        supabase.from('tblStudentSubjectLoad')
+          .select('*')
+          .eq('lngSectionID', sectionId)
+          .order('lngLoadID', { ascending: true })
+      );
+
+      const activeLoadsByStudent = new Map();
+      for (const load of rawLoads) {
+        const loadStatus = String(load.strStatus || 'Enrolled').trim().toLowerCase();
+        if (INACTIVE_CLASS_LOAD_STATUSES.has(loadStatus)) continue;
+        if (String(load.strGradeRemarks || '').toLowerCase().includes('historical graduated')) continue;
+        activeLoadsByStudent.set(String(load.lngStudentID), load);
+      }
+
+      const studentIds = [...activeLoadsByStudent.keys()].map(Number);
+      const studentRows = studentIds.length > 0
+        ? await query(
+            supabase.from('tblStudentInformation')
+              .select('*')
+              .in('lngStudentID', studentIds)
+          )
+        : [];
+
+      const normalizeGender = (stu) => {
+        const raw = String(stu?.strGender || '').trim().toUpperCase();
+        if (raw === 'MALE' || raw === 'M') return 'MALE';
+        if (raw === 'FEMALE' || raw === 'F') return 'FEMALE';
+        const title = String(stu?.strTitle || '').trim().toUpperCase();
+        if (title === 'MR.' || title === 'MR') return 'MALE';
+        if (title === 'MS.' || title === 'MS' || title === 'MRS.' || title === 'MRS' || title === 'MISS') return 'FEMALE';
+        return 'UNSPECIFIED';
+      };
+
+      const formatUpperName = (stu) => {
+        const last = String(stu?.strLastName || '').trim();
+        const first = String(stu?.strFirstName || '').trim();
+        const middle = String(stu?.strMiddleName || '').trim();
+        const given = [first, middle].filter(Boolean).join(' ');
+        return `${last}${given ? `, ${given}` : ''}`.toUpperCase();
+      };
+
+      const compareStudents = (a, b) => {
+        const lastCmp = String(a.strLastName || '').trim().localeCompare(String(b.strLastName || '').trim(), 'en', { sensitivity: 'base' });
+        if (lastCmp !== 0) return lastCmp;
+        const firstCmp = String(a.strFirstName || '').trim().localeCompare(String(b.strFirstName || '').trim(), 'en', { sensitivity: 'base' });
+        if (firstCmp !== 0) return firstCmp;
+        const midCmp = String(a.strMiddleName || '').trim().localeCompare(String(b.strMiddleName || '').trim(), 'en', { sensitivity: 'base' });
+        if (midCmp !== 0) return midCmp;
+        return String(a.strStudentNo || '').localeCompare(String(b.strStudentNo || ''), 'en', { sensitivity: 'base' });
+      };
+
+      const enrolledStudents = studentRows
+        .filter((stu) => isActiveClassRosterLoad(activeLoadsByStudent.get(String(stu.lngStudentID)), stu))
+        .map((stu) => {
+          const load = activeLoadsByStudent.get(String(stu.lngStudentID));
+          const genderGroup = normalizeGender(stu);
+          return {
+            lngStudentID: stu.lngStudentID,
+            lngLoadID: load?.lngLoadID || null,
+            strStudentNo: stu.strStudentNo || '',
+            strFirstName: stu.strFirstName || '',
+            strMiddleName: stu.strMiddleName || '',
+            strLastName: stu.strLastName || '',
+            formattedName: formatUpperName(stu),
+            strGender: genderGroup,
+            strEnrollmentStatus: stu.strEnrollmentStatus || '',
+            strLifecycleStatus: stu.strLifecycleStatus || '',
+            strTerm: load?.strTerm || ''
+          };
+        });
+
+      const male = enrolledStudents.filter((s) => s.strGender === 'MALE').sort(compareStudents);
+      const female = enrolledStudents.filter((s) => s.strGender === 'FEMALE').sort(compareStudents);
+      const unspecified = enrolledStudents.filter((s) => s.strGender === 'UNSPECIFIED').sort(compareStudents);
+
+      let counter = 1;
+      const numberGroup = (group) => group.map((stu) => ({ ...stu, rowNumber: counter++ }));
+      const numberedMale = numberGroup(male);
+      const numberedFemale = numberGroup(female);
+      const numberedUnspecified = numberGroup(unspecified);
+      const allStudents = [...numberedMale, ...numberedFemale, ...numberedUnspecified];
+      const term = allStudents.find((s) => s.strTerm)?.strTerm
+        || rawLoads.find((l) => l.strTerm)?.strTerm
+        || '1st Semester AY 2026-2027';
+
+      return sendJson(res, 200, {
+        section: {
+          lngSectionID: section.lngSectionID,
+          lngCourseID: section.lngCourseID,
+          strSubjectCode: section.strSubjectCode,
+          strSubjectTitle: section.strSubjectTitle,
+          strSectionName: section.strSectionName,
+          strSchedule: section.strSchedule,
+          strRoom: section.strRoom,
+          intUnits: section.intUnits,
+          intMaxCapacity: section.intMaxCapacity,
+          strCourseCode: course?.strCourseCode || '',
+          strCourseDescription: course?.strCourseDescription || '',
+          strCollegeName: college?.strCollegeName || '',
+          strProfessorName: professor?.strEmpName || 'TBA',
+          strTerm: term
+        },
+        counts: {
+          total: allStudents.length,
+          male: numberedMale.length,
+          female: numberedFemale.length,
+          unspecified: numberedUnspecified.length
+        },
+        groups: {
+          male: numberedMale,
+          female: numberedFemale,
+          unspecified: numberedUnspecified
+        },
+        students: allStudents
       });
     }
 
     if (pathname === '/api/faculty/encode-grade' && req.method === 'POST') {
       const employee = await requireRole(req, ['ADMIN', 'FACULTY']);
       const { loadId, grade, action = 'draft', remarks = '' } = await parseBody(req);
-      if (!grade) throw new HttpError(400, 'A grade is required.');
+      const normalizedGrade = String(grade || '').trim();
+      if (!normalizedGrade) throw new HttpError(400, 'A grade is required.');
+      const ALLOWED_GRADES = new Set(['1.00', '1.25', '1.50', '1.75', '2.00', '3.00', '5.00', 'INC', 'In Progress']);
+      if (!ALLOWED_GRADES.has(normalizedGrade)) {
+        throw new HttpError(400, `Invalid grade "${normalizedGrade}". Allowed grades: 1.00, 1.25, 1.50, 1.75, 2.00, 3.00, 5.00, INC.`);
+      }
       if (!['draft', 'submit'].includes(action)) throw new HttpError(400, 'Invalid grade action.');
       const load = await one('tblStudentSubjectLoad', 'lngLoadID', Number(loadId));
       if (!load) throw new HttpError(404, 'Subject load entry not found.');
@@ -3120,10 +4671,11 @@ const server = http.createServer(async (req, res) => {
         throw new HttpError(409, 'Published or validated grades can only be corrected through an approved return workflow.');
       }
       const nextState = action === 'submit' ? 'Submitted' : 'Draft';
-      const isINC = String(grade).toUpperCase().includes('INC');
-      const status = isINC ? 'INC' : (grade === 'In Progress' ? 'Enrolled' : 'Completed');
+      const isINC = normalizedGrade.toUpperCase().includes('INC');
+      const isFailed = normalizedGrade === '5.00';
+      const status = isINC ? 'INC' : (isFailed ? 'Failed' : (normalizedGrade === 'In Progress' ? 'Enrolled' : 'Completed'));
       await updateOne('tblStudentSubjectLoad', 'lngLoadID', load.lngLoadID, {
-        strGrade: grade,
+        strGrade: normalizedGrade,
         strStatus: status,
         strGradeState: nextState,
         strGradeRemarks: remarks || '',
@@ -3134,7 +4686,7 @@ const server = http.createServer(async (req, res) => {
       await insertOne('tblGradeHistory', {
         lngLoadID: load.lngLoadID,
         strOldGrade: load.strGrade,
-        strNewGrade: grade,
+        strNewGrade: normalizedGrade,
         strFromState: load.strGradeState || 'Draft',
         strToState: nextState,
         strRemarks: remarks || '',
@@ -3152,10 +4704,10 @@ const server = http.createServer(async (req, res) => {
       await addContact(
         load.lngStudentID,
         'Academic Advising & INC Clearance',
-        `Faculty encoded grade "${grade}" for ${section.strSubjectCode} (${section.strSubjectTitle}).`,
+        `Faculty encoded grade "${normalizedGrade}" for ${section.strSubjectCode} (${section.strSubjectTitle}).`,
         employee.lngEmpID
       );
-      return sendJson(res, 200, { message: `Grade "${grade}" recorded for ${section.strSubjectCode}.` });
+      return sendJson(res, 200, { message: `Grade "${normalizedGrade}" recorded for ${section.strSubjectCode}.` });
     }
 
     if (pathname === '/api/dean/assign-faculty' && req.method === 'POST') {
@@ -3172,7 +4724,10 @@ const server = http.createServer(async (req, res) => {
 
       if (facultyEmpId) {
         const faculty = await one('tblEmployees', 'lngEmpID', Number(facultyEmpId));
-        if (!faculty || faculty.strAccess !== 'FACULTY' || faculty.ysnActive !== 1) {
+        if (isAdminAccount(faculty)) {
+          throw new HttpError(400, 'System Administrator accounts cannot be assigned to a college or teaching load.');
+        }
+        if (!faculty || !isTeachingFacultyAccount(faculty)) {
           throw new HttpError(400, 'Select an active Faculty account.');
         }
         if (Number(faculty.lngCollegeID) !== Number(course.lngCollegeID)) {
@@ -3267,6 +4822,13 @@ const server = http.createServer(async (req, res) => {
       const { facultyEmpId, collegeId } = await parseBody(req);
       if (!Number.isSafeInteger(Number(facultyEmpId)) || !Number.isSafeInteger(Number(collegeId))) {
         throw new HttpError(400, 'Select a Faculty account and destination college.');
+      }
+      const targetEmployee = await one('tblEmployees', 'lngEmpID', Number(facultyEmpId));
+      if (isAdminAccount(targetEmployee)) {
+        throw new HttpError(400, 'System Administrator accounts cannot be assigned to a college or teaching load.');
+      }
+      if (!targetEmployee || !isTeachingFacultyAccount(targetEmployee)) {
+        throw new HttpError(400, 'Select an active Faculty account.');
       }
       await moveFacultyCollege(facultyEmpId, collegeId, actor.lngEmpID);
       return sendJson(res, 200, { message: 'Faculty college updated. Existing cross-college section assignments were released for Dean reassignment.' });
@@ -3632,6 +5194,17 @@ const server = http.createServer(async (req, res) => {
       throw new HttpError(400, 'Unsupported account management action.');
     }
 
+    if (pathname === '/api/admin/migrate-student-ids' && req.method === 'POST') {
+      await requireRole(req, ['ADMIN']);
+      const result = await migrateStudentNumbersToYYYYXXXX();
+      return sendJson(res, 200, {
+        message: result.migrated > 0
+          ? `Standardized ${result.migrated} student ID(s) to YYYYXXXX format.`
+          : 'All student IDs already follow the YYYYXXXX format.',
+        ...result
+      });
+    }
+
     if (pathname === '/api/admin/backup' && req.method === 'POST') {
       await requireRole(req, ['ADMIN']);
       throw new HttpError(501, 'Local SQLite file backups are not available with Supabase. Configure Supabase project backups in the dashboard.');
@@ -3673,4 +5246,7 @@ server.listen(PORT, () => {
   if (!isEmailConfigured()) {
     console.warn('[EMAIL] Outbound SMTP is not configured yet. Set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, and SMTP_FROM in .env to deliver real emails.');
   }
+  migrateStudentNumbersToYYYYXXXX().catch((err) => {
+    console.error('[MIGRATION] Student ID YYYYXXXX migration failed on startup:', err?.message || err);
+  });
 });

@@ -1217,6 +1217,7 @@
   },
   "BSARCH": {
     "name": "Bachelor of Science in Architecture",
+    "durationNote": "Note: This 4-year curriculum uses a sample 4-year arrangement for portal registration; actual Architecture programs may have a longer duration (typically 5 years).",
     "rate": 1100,
     "others": [
       6400,

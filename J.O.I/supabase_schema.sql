@@ -821,7 +821,7 @@ $$;
 REVOKE ALL ON FUNCTION public.joi_sync_identity_sequences() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.joi_sync_identity_sequences() TO service_role;
 
--- 1. Auto-generate Student ID (e.g., STU-2026-0001) pagka-apply
+-- 1. Auto-generate Student ID (8-digit YYYYXXXX, e.g., 20260001) on insert
 CREATE OR REPLACE FUNCTION public.joi_generate_student_no()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -830,7 +830,7 @@ SET search_path = public, pg_temp
 AS $$
 BEGIN
   IF NEW."strStudentNo" IS NULL OR btrim(NEW."strStudentNo") = '' THEN
-    NEW."strStudentNo" := 'STU-' || EXTRACT(YEAR FROM now())::text || '-' || lpad(NEW."lngStudentID"::text, 4, '0');
+    NEW."strStudentNo" := EXTRACT(YEAR FROM COALESCE(NEW."dtmEnrolled", now()))::integer::text || lpad(NEW."lngStudentID"::text, 4, '0');
   END IF;
   RETURN NEW;
 END;

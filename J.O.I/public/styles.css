@@ -318,6 +318,12 @@ body {
 }
 
 .auth-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  white-space: nowrap;
+  flex-shrink: 0;
   min-width: 64px;
   height: 31px;
   padding: 0 14px;
@@ -330,6 +336,23 @@ body {
   border-radius: 2px;
   cursor: pointer;
   transition: background 0.15s ease;
+}
+
+.auth-inline-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.auth-inline-row .auth-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.auth-verify-btn {
+  height: 30px;
+  padding: 0 16px;
+  letter-spacing: 0.08em;
 }
 
 .auth-action-btn:hover {
@@ -361,6 +384,185 @@ body {
 
 .auth-nav-link:hover {
   color: var(--joi-gold);
+}
+
+/* Forgot Password Trigger, Modal & Recovery Card */
+.auth-forgot-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 5px;
+}
+
+.auth-forgot-link {
+  background: none;
+  border: none;
+  padding: 0;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--joi-blue-heading, #1b4b8a);
+  cursor: pointer;
+  text-decoration: none;
+  transition: color 0.15s ease, text-decoration-color 0.15s ease;
+}
+
+.auth-forgot-link:hover {
+  color: #061c3d;
+  text-decoration: underline;
+}
+
+.auth-status-banner {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  line-height: 1.45;
+  margin-bottom: 14px;
+}
+
+.auth-status-success {
+  background: #ecfdf5;
+  border: 1px solid #86efac;
+  color: #14532d;
+}
+
+.auth-status-error {
+  background: #fef2f2;
+  border: 1px solid #fca5a5;
+  color: #7f1d1d;
+}
+
+.auth-status-dismiss {
+  background: none;
+  border: none;
+  color: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+  opacity: 0.7;
+}
+
+.auth-status-dismiss:hover {
+  opacity: 1;
+}
+
+.auth-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(6, 20, 44, 0.68);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.auth-modal-card {
+  max-width: 460px;
+  width: 100%;
+  animation: authModalFadeIn 0.16s ease-out;
+}
+
+@keyframes authModalFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.auth-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 8px;
+}
+
+.auth-modal-divider {
+  height: 2px;
+  background: #1a1a1a;
+  margin-bottom: 14px;
+}
+
+.auth-modal-close {
+  background: none;
+  border: none;
+  font-size: 22px;
+  line-height: 1;
+  color: #475569;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 4px;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.auth-modal-close:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.auth-reset-helper {
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #334155;
+  margin: 0 0 14px;
+}
+
+.auth-reset-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+
+.auth-action-btn-wide {
+  letter-spacing: 0.06em;
+  padding: 0 16px;
+  white-space: nowrap;
+}
+
+.auth-action-btn:disabled,
+.auth-secondary-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.auth-secondary-btn {
+  min-width: 64px;
+  height: 31px;
+  padding: 0 14px;
+  background: #ffffff;
+  color: #061c3d;
+  font-family: var(--font-serif);
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  border: 1px solid #cbd5e1;
+  border-radius: 2px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.auth-secondary-btn:hover {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+}
+
+.auth-password-hint {
+  margin-top: 5px;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  color: #475569;
 }
 
 /* =========================================================================
@@ -468,6 +670,13 @@ body {
   color: var(--joi-danger);
   font-weight: 700;
   margin-left: 2px;
+}
+
+.optional-tag {
+  font-size: 11px;
+  font-weight: 500;
+  color: #64748b;
+  margin-left: 3px;
 }
 
 .form-field.has-error input,
@@ -1107,6 +1316,72 @@ body {
   font-size: 14px;
   font-weight: 700;
   color: var(--joi-navy);
+  background: #e2e8f0;
+  padding: 2px 8px;
+  border-radius: 5px;
+}
+
+.submission-account-ref-box {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-left: 4px solid var(--joi-navy);
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.submission-account-ref-title {
+  font-size: 11.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #475569;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.submission-account-ref-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.submission-account-ref-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #334155;
+}
+
+.submission-account-ref-val {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  color: #0f172a;
+}
+
+.submission-account-ref-hint {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.submission-email-link {
+  color: #1d4ed8;
+  font-weight: 700;
+  text-decoration: underline;
+  word-break: break-all;
+}
+
+.submission-email-link:hover {
+  color: #1e3a8a;
+}
+
+.submission-webmail-action {
+  padding-top: 4px;
 }
 
 .submission-modal-note {
@@ -1516,4 +1791,2271 @@ body {
     padding: 12px;
   }
 }
+
+/* =========================================================================
+   MASTER CLASS LIST (FACULTY & DEAN PORTALS + OFFICIAL PRINT LAYOUT)
+   ========================================================================= */
+
+.mcl-controls-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin-bottom: 18px;
+  padding: 14px 16px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+.mcl-selectors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+  flex: 1 1 420px;
+}
+
+.mcl-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 190px;
+  flex: 1 1 200px;
+}
+
+.mcl-field label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #475569;
+}
+
+.mcl-field select {
+  padding: 8px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.mcl-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.mcl-sheet {
+  background: #ffffff;
+  border: 1px solid #dbe2ea;
+  border-radius: 10px;
+  padding: 24px 26px;
+}
+
+.mcl-print-masthead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 14px;
+  margin-bottom: 16px;
+  border-bottom: 2px solid #0b1d45;
+}
+
+.mcl-school-name {
+  font-size: 17px;
+  font-weight: 800;
+  color: #0b1d45;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.mcl-school-sub {
+  font-size: 12px;
+  color: #475569;
+  margin-top: 2px;
+}
+
+.mcl-meta-right {
+  text-align: right;
+  font-size: 12px;
+  color: #334155;
+  line-height: 1.5;
+}
+
+.mcl-title-block {
+  margin-bottom: 14px;
+}
+
+.mcl-doc-title {
+  margin: 0 0 6px 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: #0b1d45;
+}
+
+.mcl-subject-banner {
+  margin: 0;
+  padding: 10px 14px;
+  background: #f1f5f9;
+  border-left: 4px solid #0b1d45;
+  border-radius: 4px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.45;
+}
+
+.mcl-summary-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.mcl-stat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+.mcl-stat-pill.mcl-stat-total {
+  background: #0b1d45;
+  border-color: #0b1d45;
+  color: #ffffff;
+}
+
+.mcl-stat-pill.mcl-stat-male {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
+}
+
+.mcl-stat-pill.mcl-stat-female {
+  background: #fdf2f8;
+  border-color: #fbcfe8;
+  color: #be185d;
+}
+
+.mcl-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+  color: #0f172a;
+}
+
+.mcl-table th,
+.mcl-table td {
+  border: 1px solid #cbd5e1;
+  padding: 8px 12px;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.mcl-table thead th {
+  background: #0b1d45;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.mcl-col-num {
+  width: 64px;
+  text-align: center !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.mcl-col-sno {
+  width: 170px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 13px;
+}
+
+.mcl-col-name {
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.mcl-gender-row td {
+  background: #e2e8f0;
+  color: #0b1d45;
+  font-weight: 800;
+  font-size: 12.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 7px 12px;
+}
+
+.mcl-empty-row td {
+  text-align: center;
+  color: #64748b;
+  font-style: italic;
+  padding: 12px;
+}
+
+.mcl-table tbody tr:not(.mcl-gender-row):not(.mcl-empty-row):hover td {
+  background: #f8fafc;
+}
+
+.mcl-print-footer {
+  display: none;
+}
+
+/* Faculty Grade Drafts & Submissions (Master Class List layout) */
+.fg-sheet .mcl-title-block {
+  margin-bottom: 12px;
+}
+
+.fg-table {
+  font-size: 13px;
+}
+
+.fg-table th,
+.fg-table td {
+  padding: 8px 10px;
+}
+
+.fg-table .mcl-col-num {
+  width: 48px;
+}
+
+.fg-table .mcl-col-sno {
+  width: 145px;
+  white-space: nowrap;
+}
+
+.fg-col-grade {
+  width: 112px;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.fg-col-status {
+  min-width: 130px;
+}
+
+.fg-col-encode {
+  min-width: 310px;
+}
+
+.fg-col-forms {
+  min-width: 145px;
+  white-space: nowrap;
+}
+
+.fg-action-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.fg-grade-select {
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.fg-grade-select:focus {
+  outline: none;
+  border-color: #0b1d45;
+  box-shadow: 0 0 0 2px rgba(11, 29, 69, 0.14);
+}
+
+/* Dean Workloads & Faculty Assignments (Master Class List layout) */
+.dw-search-field {
+  flex: 1 1 240px;
+}
+
+.dw-search-input {
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 13px;
+  width: 100%;
+}
+
+.dw-search-input:focus {
+  outline: none;
+  border-color: #0b1d45;
+  box-shadow: 0 0 0 2px rgba(11, 29, 69, 0.14);
+}
+
+.mcl-stat-pill.dw-stat-unassigned {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #b45309;
+}
+
+.mcl-stat-pill.dw-stat-students {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #047857;
+}
+
+.dw-table {
+  font-size: 13px;
+}
+
+.dw-table th,
+.dw-table td {
+  padding: 9px 10px;
+}
+
+.dw-table .mcl-col-num {
+  width: 48px;
+}
+
+.dw-col-subject {
+  min-width: 240px;
+}
+
+.dw-col-schedule {
+  min-width: 165px;
+}
+
+.dw-col-students {
+  width: 96px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.dw-col-faculty {
+  min-width: 150px;
+}
+
+.dw-faculty-name {
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.dw-col-assign {
+  min-width: 225px;
+}
+
+.dw-assign-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dw-faculty-select {
+  width: 100%;
+  min-width: 185px;
+}
+
+/* Dean Faculty Directory (Master Class List layout + clickable subject pills) */
+.df-table {
+  font-size: 13px;
+}
+
+.df-table th,
+.df-table td {
+  padding: 9px 10px;
+}
+
+.df-table .mcl-col-num {
+  width: 48px;
+}
+
+.df-table .mcl-col-sno {
+  width: 135px;
+  white-space: nowrap;
+}
+
+.df-col-name {
+  min-width: 165px;
+  white-space: nowrap;
+}
+
+.df-col-email {
+  min-width: 210px;
+  color: #334155;
+}
+
+.df-col-load {
+  width: 112px;
+  white-space: nowrap;
+}
+
+.df-col-subjects {
+  min-width: 300px;
+}
+
+.df-subject-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.df-subject-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0b1d45;
+  font-size: 11.5px;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+}
+
+.df-subject-pill:hover {
+  background: #0b1d45;
+  border-color: #0b1d45;
+  color: #ffffff;
+}
+
+.df-subject-pill:hover .df-pill-sec {
+  color: #dbeafe;
+}
+
+.df-pill-code {
+  font-weight: 700;
+}
+
+.df-pill-sec {
+  color: #475569;
+  font-weight: 500;
+}
+
+/* Dean Grades Approval (Master Class List layout, Approve & Return only) */
+.mcl-stat-pill.dg-stat-returned {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #b91c1c;
+}
+
+.dg-table {
+  font-size: 13px;
+}
+
+.dg-table th,
+.dg-table td {
+  padding: 9px 10px;
+}
+
+.dg-table .mcl-col-num {
+  width: 48px;
+}
+
+.dg-table .mcl-col-sno {
+  width: 145px;
+  white-space: nowrap;
+}
+
+.dg-col-subject {
+  min-width: 195px;
+  white-space: nowrap;
+}
+
+.dg-col-grade {
+  width: 105px;
+  white-space: nowrap;
+}
+
+.dg-col-status {
+  width: 115px;
+  white-space: nowrap;
+}
+
+.dg-col-action {
+  width: 165px;
+  white-space: nowrap;
+}
+
+/* =========================================================================
+   UNIVERSITY REGISTRAR PORTAL (GROUPED NAV, 6-CARD KPI, 3x2 FILTERS, TABLE)
+   ========================================================================= */
+
+.portal-tabs.portal-tabs-grouped {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 14px;
+}
+
+.portal-tab-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.portal-tab-group-label {
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #64748b;
+  min-width: 138px;
+}
+
+.portal-tab-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 1 1 auto;
+}
+
+.reg-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.reg-kpi-card {
+  text-align: left;
+  cursor: pointer;
+  padding: 15px 16px;
+  border-top: 4px solid #cbd5e1;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+  font-family: inherit;
+}
+
+.reg-kpi-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.09);
+}
+
+.reg-kpi-officially-enrolled { border-top-color: #16a34a; }
+.reg-kpi-unofficially-enrolled { border-top-color: #d97706; }
+.reg-kpi-pending-application { border-top-color: #2563eb; }
+.reg-kpi-dropped { border-top-color: #dc2626; }
+.reg-kpi-graduated { border-top-color: #0b1d45; }
+.reg-kpi-transferred { border-top-color: #64748b; }
+
+.reg-kpi-officially-enrolled.active {
+  border-color: #16a34a;
+  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.22);
+  background: #f0fdf4;
+}
+
+.reg-kpi-unofficially-enrolled.active {
+  border-color: #d97706;
+  box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.22);
+  background: #fffbeb;
+}
+
+.reg-kpi-pending-application.active {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.22);
+  background: #eff6ff;
+}
+
+.reg-kpi-dropped.active {
+  border-color: #dc2626;
+  box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.22);
+  background: #fef2f2;
+}
+
+.reg-kpi-graduated.active {
+  border-color: #0b1d45;
+  box-shadow: 0 0 0 2px rgba(11, 29, 69, 0.22);
+  background: #f1f5f9;
+}
+
+.reg-kpi-transferred.active {
+  border-color: #64748b;
+  box-shadow: 0 0 0 2px rgba(100, 116, 139, 0.22);
+  background: #f8fafc;
+}
+
+.reg-kpi-card .kpi-label {
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.reg-kpi-card .kpi-value {
+  font-size: 26px;
+  margin: 4px 0 2px;
+}
+
+.reg-toolbar-box {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 16px;
+  margin-bottom: 16px;
+}
+
+.reg-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px 14px;
+  align-items: end;
+}
+
+.reg-filter-grid .form-field {
+  margin-bottom: 0;
+}
+
+.reg-filter-grid .form-field input,
+.reg-filter-grid .form-field select {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.reg-action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.reg-action-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.reg-record-summary {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #334155;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  padding: 4px 12px;
+}
+
+.reg-table {
+  font-size: 13px;
+}
+
+.reg-table th,
+.reg-table td {
+  padding: 9px 10px;
+}
+
+.reg-table .mcl-col-num {
+  width: 48px;
+}
+
+.reg-table .mcl-col-sno {
+  width: 142px;
+  white-space: nowrap;
+}
+
+.reg-col-program {
+  min-width: 125px;
+  white-space: nowrap;
+}
+
+.reg-year-sep {
+  color: #94a3b8;
+  margin: 0 4px;
+}
+
+.reg-col-section {
+  min-width: 165px;
+}
+
+.reg-section-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.reg-term-sub {
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: #64748b;
+}
+
+.reg-muted-note {
+  font-size: 12px;
+  color: #94a3b8;
+  font-style: italic;
+}
+
+.reg-col-status {
+  min-width: 165px;
+}
+
+.reg-status-meta {
+  margin-top: 5px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: #475569;
+}
+
+.badge-slate {
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+}
+
+.reg-col-actions {
+  min-width: 315px;
+}
+
+.reg-actions-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.reg-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.reg-lifecycle-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.reg-reason-input {
+  flex: 1 1 130px;
+  min-width: 120px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  font-size: 12px;
+  color: #0f172a;
+}
+
+.reg-reason-input:focus {
+  outline: none;
+  border-color: #0b1d45;
+  box-shadow: 0 0 0 2px rgba(11, 29, 69, 0.14);
+}
+
+.reg-pending-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.reg-pending-controls textarea,
+.reg-pending-controls input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  font-size: 12px;
+}
+
+.reg-pagination-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+/* Registrar Colleges & Staff (Faculty Transfers — Master Class List layout) */
+.rft-table {
+  font-size: 13px;
+}
+
+.rft-table th,
+.rft-table td {
+  padding: 9px 10px;
+}
+
+.rft-table .mcl-col-num {
+  width: 48px;
+}
+
+.rft-table .mcl-col-sno {
+  width: 165px;
+  white-space: nowrap;
+}
+
+.rft-col-name {
+  min-width: 190px;
+}
+
+.rft-col-college {
+  min-width: 215px;
+}
+
+.rft-col-move {
+  min-width: 230px;
+}
+
+.rft-college-select {
+  width: 100%;
+  min-width: 210px;
+}
+
+.rft-col-action {
+  width: 135px;
+  white-space: nowrap;
+}
+
+.rft-badge-tech,
+.mcl-stat-pill.rft-pill-tech {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+}
+
+.rft-badge-bus,
+.mcl-stat-pill.rft-pill-bus {
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #047857;
+}
+
+.rft-badge-ahs,
+.mcl-stat-pill.rft-pill-ahs {
+  background: #fdf2f8;
+  border: 1px solid #fbcfe8;
+  color: #be185d;
+}
+
+.rft-badge-ape,
+.mcl-stat-pill.rft-pill-ape {
+  background: #f5f3ff;
+  border: 1px solid #ddd6fe;
+  color: #6d28d9;
+}
+
+/* Registrar Official Class Master Lists & Section Transfers */
+.rml-table {
+  font-size: 12.5px;
+}
+
+.rml-table th,
+.rml-table td {
+  padding: 8px 9px;
+}
+
+.rml-table .mcl-col-num {
+  width: 46px;
+}
+
+.rml-table .mcl-col-sno {
+  width: 138px;
+  white-space: nowrap;
+}
+
+.rml-col-section {
+  width: 128px;
+  white-space: nowrap;
+}
+
+.rml-col-subject {
+  min-width: 175px;
+}
+
+.rml-subj-title {
+  font-size: 11.5px;
+  color: #475569;
+  margin-top: 2px;
+}
+
+.rml-col-status {
+  min-width: 145px;
+}
+
+.rml-col-schedule {
+  min-width: 155px;
+}
+
+.rml-room-sub {
+  font-size: 11.5px;
+  color: #64748b;
+  margin-top: 2px;
+}
+
+.rml-col-prof {
+  min-width: 145px;
+  white-space: nowrap;
+}
+
+.rml-col-transfer {
+  width: 96px;
+  white-space: nowrap;
+}
+
+/* Registrar Courses, Blocks & Sections (4x3 form + Master List table) */
+.rs-form-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px 14px;
+  align-items: end;
+}
+
+.rs-form-grid .form-field {
+  margin-bottom: 0;
+}
+
+.rs-form-grid .form-field input,
+.rs-form-grid .form-field select {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.rs-submit-cell {
+  display: flex;
+  align-items: flex-end;
+}
+
+.rs-submit-btn {
+  width: 100%;
+  justify-content: center;
+  height: 38px;
+}
+
+.rs-table {
+  font-size: 12.5px;
+}
+
+.rs-table th,
+.rs-table td {
+  padding: 8px 9px;
+}
+
+.rs-table .mcl-col-num {
+  width: 46px;
+}
+
+.rs-col-block {
+  width: 125px;
+  white-space: nowrap;
+}
+
+.rs-col-subject {
+  min-width: 185px;
+}
+
+.rs-col-units {
+  width: 58px;
+  text-align: center !important;
+  font-weight: 600;
+}
+
+.rs-col-leclab {
+  width: 82px;
+  text-align: center !important;
+  white-space: nowrap;
+  color: #334155;
+}
+
+.rs-col-schedule {
+  min-width: 155px;
+}
+
+.rs-col-faculty {
+  min-width: 145px;
+  white-space: nowrap;
+}
+
+.rs-col-prereq {
+  width: 96px;
+  white-space: nowrap;
+}
+
+.rs-col-cap {
+  width: 88px;
+  text-align: center !important;
+  white-space: nowrap;
+}
+
+.rs-col-action {
+  width: 74px;
+  white-space: nowrap;
+}
+
+@media (max-width: 1100px) {
+  .rs-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .rs-form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* =========================================================================
+   APPLICANT PORTAL (STATUS CARDS, 3-COL DOCUMENTS, STRUCTURED INFO GRID)
+   ========================================================================= */
+
+.app-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.app-kpi-card {
+  border-top: 4px solid #cbd5e1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.app-kpi-ref { border-top-color: #0b1d45; }
+.app-kpi-decision { border-top-color: #d97706; }
+.app-kpi-lifecycle { border-top-color: #2563eb; }
+
+.app-kpi-code {
+  font-size: 18px !important;
+  line-height: 1.3;
+}
+
+.app-status-banner {
+  margin-bottom: 18px;
+}
+
+.app-remarks-card {
+  border-left: 4px solid #0b1d45;
+}
+
+.app-remarks-text {
+  margin: 0;
+  font-size: 13.5px;
+  color: #334155;
+  line-height: 1.55;
+}
+
+.app-corrections-list {
+  margin: 0 0 10px 18px;
+  padding: 0;
+  color: #991b1b;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.app-section-hint {
+  margin: 0 0 16px;
+  font-size: 13px;
+  color: #475569;
+}
+
+.app-doc-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.app-doc-card {
+  display: flex;
+  flex-direction: column;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.app-doc-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  background: #ffffff;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.app-doc-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #0b1d45;
+  margin: 0;
+}
+
+.app-doc-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  flex: 1 1 auto;
+}
+
+.app-doc-filename {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  color: #1e293b;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  padding: 6px 9px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-doc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.app-doc-link {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.app-doc-preview {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+}
+
+.app-doc-preview summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: #0b1d45;
+}
+
+.app-doc-preview-img {
+  max-width: 100%;
+  max-height: 280px;
+  object-fit: contain;
+  margin-top: 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #ffffff;
+  display: block;
+}
+
+.app-doc-preview-frame {
+  width: 100%;
+  height: 280px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  margin-top: 8px;
+}
+
+.app-doc-remarks {
+  font-size: 12px;
+  color: #991b1b;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
+.app-doc-empty {
+  font-size: 12.5px;
+  color: #64748b;
+  font-style: italic;
+}
+
+.app-doc-upload {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed #cbd5e1;
+}
+
+.app-doc-selected {
+  font-size: 11.5px;
+  color: #475569;
+}
+
+.app-upload-note {
+  display: block;
+  margin-top: 12px;
+  color: #64748b;
+}
+
+.app-info-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.app-info-section {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+.app-info-section-title {
+  margin: 0 0 12px;
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #0b1d45;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.app-info-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.app-info-field {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.app-info-field-wide {
+  grid-column: span 2;
+}
+
+.app-info-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #64748b;
+}
+
+.app-info-value {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #0f172a;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 960px) {
+  .app-kpi-grid,
+  .app-doc-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .app-info-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .app-info-field-wide {
+    grid-column: span 2;
+  }
+}
+
+@media (max-width: 600px) {
+  .app-info-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .app-info-field-wide {
+    grid-column: span 1;
+  }
+}
+
+/* =========================================================================
+   ONLINE STUDENT PORTAL (TAB COUNT PILLS, 4-CARD KPI, SCHEDULE TABLE)
+   ========================================================================= */
+
+.portal-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.tab-count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  background: #e2e8f0;
+  color: #0b1d45;
+  line-height: 1;
+}
+
+.portal-tab-btn.active .tab-count-pill {
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+
+.stu-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.stu-kpi-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  border-top: 4px solid #cbd5e1;
+  text-align: left;
+  font-family: inherit;
+}
+
+.stu-kpi-status { border-top-color: #16a34a; }
+.stu-kpi-program { border-top-color: #0b1d45; }
+.stu-kpi-units { border-top-color: #2563eb; }
+.stu-kpi-balance { border-top-color: #d97706; }
+
+.stu-kpi-clickable {
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+}
+
+.stu-kpi-clickable:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.09);
+  border-color: #d97706;
+}
+
+.stu-sched-table {
+  font-size: 13px;
+}
+
+.stu-sched-table th,
+.stu-sched-table td {
+  padding: 9px 10px;
+}
+
+.stu-sched-table .mcl-col-num {
+  width: 46px;
+}
+
+.stu-col-code {
+  width: 115px;
+  white-space: nowrap;
+}
+
+.stu-col-desc {
+  min-width: 195px;
+}
+
+.stu-col-section {
+  width: 120px;
+  white-space: nowrap;
+}
+
+.stu-col-units {
+  width: 62px;
+  text-align: center !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.stu-col-schedule {
+  min-width: 165px;
+}
+
+.stu-col-room {
+  min-width: 135px;
+}
+
+.stu-col-prof {
+  min-width: 150px;
+  white-space: nowrap;
+}
+
+.stu-col-grade {
+  min-width: 155px;
+  white-space: nowrap;
+}
+
+.stu-total-row td {
+  background: #f1f5f9;
+  color: #0b1d45;
+  border-top: 2px solid #cbd5e1;
+}
+
+@media (max-width: 1080px) {
+  .stu-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .stu-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* =========================================================================
+   STUDENT PORTAL — ONLINE QR PAYMENT & FINANCIAL ASSESSMENT BREAKDOWN
+   ========================================================================= */
+
+.stu-latest-pay-card {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-left: 4px solid #d97706;
+  border-radius: 10px;
+  padding: 12px 16px;
+  margin-bottom: 18px;
+}
+
+.stu-latest-pay-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.stu-latest-pay-title-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: #0b1d45;
+  font-size: 13.5px;
+}
+
+.stu-latest-pay-note {
+  font-size: 12.5px;
+  color: #92400e;
+}
+
+.stu-latest-pay-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  align-items: center;
+}
+
+.stu-latest-pay-item {
+  background: #ffffff;
+  border: 1px solid #fde68a;
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.stu-latest-pay-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #64748b;
+}
+
+.stu-latest-pay-val {
+  font-size: 13px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.stu-latest-receipt-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.stu-receipt-thumb-link {
+  flex-shrink: 0;
+  display: inline-block;
+}
+
+.stu-receipt-thumb {
+  width: 38px;
+  height: 38px;
+  object-fit: cover;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #ffffff;
+  display: block;
+}
+
+.stu-receipt-file-link {
+  font-size: 12px;
+  font-weight: 600;
+  color: #0b1d45;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stu-pay-layout {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.stu-qr-box {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  padding: 18px 16px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.stu-qr-heading {
+  font-weight: 800;
+  font-size: 12.5px;
+  letter-spacing: 0.05em;
+  color: #0b1d45;
+}
+
+.stu-qr-frame {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 12px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+}
+
+.stu-qr-img {
+  width: 200px;
+  height: 200px;
+  object-fit: contain;
+  border-radius: 8px;
+  display: block;
+}
+
+.stu-qr-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.stu-qr-actions a {
+  text-decoration: none;
+}
+
+.stu-pay-right {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.stu-ledger-card,
+.stu-receipt-card {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 16px;
+}
+
+.stu-subcard-title {
+  margin: 0 0 12px;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #0b1d45;
+}
+
+.stu-ledger-table {
+  background: #ffffff;
+  font-size: 13px;
+}
+
+.stu-ledger-table td {
+  padding: 9px 12px;
+}
+
+.stu-ledger-amt {
+  text-align: right !important;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  font-weight: 600;
+  width: 170px;
+}
+
+.stu-ledger-gross td {
+  background: #f1f5f9;
+  color: #0b1d45;
+}
+
+.stu-ledger-paid {
+  color: #15803d;
+}
+
+.stu-ledger-net td {
+  background: #fffbeb;
+  border-top: 2px solid #f59e0b;
+}
+
+.stu-receipt-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.stu-receipt-grid .form-field {
+  margin-bottom: 0;
+}
+
+.stu-receipt-grid .form-field input,
+.stu-receipt-grid .form-field select {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.stu-receipt-submit-row {
+  margin-top: 14px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.stu-pay-table {
+  font-size: 12.5px;
+}
+
+.stu-pay-table th,
+.stu-pay-table td {
+  padding: 8px 10px;
+}
+
+.stu-pay-table .mcl-col-num {
+  width: 46px;
+}
+
+.stu-pay-col-ref {
+  width: 155px;
+  white-space: nowrap;
+}
+
+.stu-pay-col-date {
+  min-width: 145px;
+  white-space: nowrap;
+}
+
+.stu-pay-col-method {
+  min-width: 165px;
+}
+
+.stu-pay-col-amt {
+  width: 115px;
+  text-align: right !important;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.stu-pay-col-receipt {
+  width: 120px;
+  white-space: nowrap;
+}
+
+.stu-pay-col-status {
+  width: 120px;
+  white-space: nowrap;
+}
+
+.stu-pay-col-remarks {
+  min-width: 195px;
+}
+
+@media (max-width: 1020px) {
+  .stu-pay-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .stu-latest-pay-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .stu-receipt-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .stu-latest-pay-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* =========================================================================
+   STUDENT PORTAL — ADMISSION DOCUMENTS & VALIDATION HISTORY
+   ========================================================================= */
+
+.stu-doc-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+
+.stu-doc-card {
+  display: flex;
+  flex-direction: column;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.stu-doc-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  flex: 1 1 auto;
+}
+
+.stu-doc-meta {
+  font-size: 11.5px;
+  color: #64748b;
+}
+
+.stu-doc-empty {
+  margin: 0;
+  font-size: 12.5px;
+  color: #475569;
+  line-height: 1.5;
+}
+
+.stu-doc-card-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px 14px;
+  background: #ffffff;
+  border-top: 1px solid #e2e8f0;
+}
+
+.stu-doc-picker-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #334155;
+  margin: 0;
+}
+
+.stu-doc-file-input {
+  font-size: 12px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.stu-doc-selected-preview {
+  font-size: 12px;
+  font-weight: 600;
+  color: #0b1d45;
+}
+
+.stu-doc-upload-btn {
+  width: 100%;
+  justify-content: center;
+}
+
+.stu-doc-table {
+  font-size: 12.5px;
+}
+
+.stu-doc-table th,
+.stu-doc-table td {
+  padding: 8px 10px;
+}
+
+.stu-doc-table .mcl-col-num {
+  width: 46px;
+}
+
+.stu-doc-col-cat {
+  min-width: 190px;
+}
+
+.stu-doc-col-ver {
+  width: 82px;
+  text-align: center !important;
+  white-space: nowrap;
+}
+
+.stu-doc-col-file {
+  min-width: 185px;
+}
+
+.stu-doc-legacy-note {
+  font-size: 12px;
+  color: #64748b;
+  font-style: italic;
+}
+
+.stu-doc-col-date {
+  min-width: 145px;
+  white-space: nowrap;
+}
+
+.stu-doc-col-status {
+  width: 120px;
+  white-space: nowrap;
+}
+
+.stu-doc-col-remarks {
+  min-width: 195px;
+}
+
+@media (max-width: 960px) {
+  .stu-doc-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* =========================================================================
+   STUDENT PORTAL — ACCOUNT SECURITY & MY GRADES TAB
+   ========================================================================= */
+
+.stu-security-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 220px;
+  gap: 14px;
+  align-items: end;
+}
+
+.stu-security-grid .form-field {
+  margin-bottom: 0;
+}
+
+.stu-security-grid .form-field input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.stu-grades-table {
+  font-size: 13px;
+}
+
+.stu-grades-table th,
+.stu-grades-table td {
+  padding: 9px 10px;
+}
+
+.stu-grades-table .mcl-col-num {
+  width: 46px;
+}
+
+.stu-col-final {
+  width: 112px;
+  text-align: center !important;
+  white-space: nowrap;
+}
+
+.stu-col-remark {
+  width: 140px;
+  white-space: nowrap;
+}
+
+.stu-grade-num {
+  font-size: 14px;
+  color: #0b1d45;
+  font-variant-numeric: tabular-nums;
+}
+
+.stu-grade-pending {
+  font-size: 12px;
+  color: #64748b;
+  font-style: italic;
+}
+
+.stu-term-summary-row td {
+  background: #f8fafc;
+  color: #0b1d45;
+  border-top: 2px solid #cbd5e1;
+}
+
+@media (max-width: 820px) {
+  .stu-security-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* =========================================================================
+   STUDENT PORTAL — STUDENT INQUIRIES CARD
+   ========================================================================= */
+
+.stu-inquiry-subtitle {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  font-weight: 400;
+  color: #64748b;
+}
+
+.stu-inquiry-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 780px;
+}
+
+.stu-inquiry-cat-field {
+  max-width: 380px;
+}
+
+.stu-inquiry-form .form-field {
+  margin-bottom: 0;
+}
+
+.stu-inquiry-form .form-field select,
+.stu-inquiry-textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.stu-inquiry-textarea {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  font-family: inherit;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #0f172a;
+  resize: vertical;
+  min-height: 120px;
+}
+
+.stu-inquiry-textarea:focus {
+  outline: none;
+  border-color: #0b1d45;
+  box-shadow: 0 0 0 2px rgba(11, 29, 69, 0.14);
+}
+
+.stu-inquiry-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 4px;
+}
+
+/* Student QR Receipt Remove / Undo & Cancel Pending Submission */
+.stu-latest-pay-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.stu-receipt-preview-box {
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 6px 8px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+}
+
+.stu-receipt-preview-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #1e293b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stu-remove-file-btn {
+  flex-shrink: 0;
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  line-height: 1.2;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.stu-remove-file-btn:hover {
+  background: #fee2e2;
+  border-color: #f87171;
+}
+
+.stu-pay-status-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.stu-cancel-pay-btn {
+  border-color: #fca5a5 !important;
+  color: #b91c1c !important;
+  background: #ffffff !important;
+  font-size: 11.5px !important;
+  padding: 3px 8px !important;
+}
+
+.stu-cancel-pay-btn:hover {
+  background: #fef2f2 !important;
+  border-color: #dc2626 !important;
+}
+
+/* =========================================================================
+   FINANCE PORTAL — PRIORITY SORTED STUDENT BALANCES & RECEIPT VERIFICATION
+   ========================================================================= */
+
+.fin-category-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.fin-pending-pill-highlight {
+  border-color: #f59e0b !important;
+  background: #fffbeb !important;
+  color: #b45309 !important;
+  font-weight: 700 !important;
+}
+
+.fin-table {
+  font-size: 12.5px;
+}
+
+.fin-table th,
+.fin-table td {
+  padding: 8px 9px;
+}
+
+.fin-table .mcl-col-num {
+  width: 46px;
+}
+
+.fin-table .mcl-col-sno {
+  width: 145px;
+  white-space: nowrap;
+}
+
+.fin-col-enroll {
+  min-width: 155px;
+}
+
+.fin-col-tag {
+  min-width: 155px;
+}
+
+.fin-col-latest {
+  min-width: 145px;
+  white-space: nowrap;
+}
+
+.fin-latest-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.fin-col-bal {
+  width: 125px;
+  text-align: right !important;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.fin-col-action {
+  min-width: 245px;
+}
+
+.fin-table tbody tr.fin-row-pending td {
+  background: #fffbeb;
+}
+
+.fin-table tbody tr.fin-row-pending td:first-child {
+  box-shadow: inset 4px 0 0 #d97706;
+  font-weight: 800;
+  color: #b45309;
+}
+
+.fin-table tbody tr.fin-row-pending:hover td {
+  background: #fef3c7;
+}
+
+@media (max-width: 1180px) {
+  .reg-kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 860px) {
+  .reg-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .reg-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .reg-filter-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .portal-tab-group-label {
+    min-width: 100%;
+  }
+}
+
+@media (max-width: 720px) {
+  .mcl-sheet {
+    padding: 16px 14px;
+  }
+
+  .mcl-print-masthead {
+    flex-direction: column;
+  }
+
+  .mcl-meta-right {
+    text-align: left;
+  }
+}
+
+.stu-grades-controls-bar .mcl-selectors {
+  width: 100%;
+}
+
+.stu-grades-controls-bar .mcl-field {
+  flex: 1 1 320px;
+  max-width: 420px;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 14mm 14mm 16mm 14mm;
+  }
+
+  body.printing-master-class-list {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  body.printing-master-class-list .top-motto-bar,
+  body.printing-master-class-list .toast-container,
+  body.printing-master-class-list .portal-header,
+  body.printing-master-class-list .portal-tabs,
+  body.printing-master-class-list .portal-footer,
+  body.printing-master-class-list .mcl-controls-bar,
+  body.printing-master-class-list .no-print {
+    display: none !important;
+  }
+
+  body.printing-master-class-list .portal-shell,
+  body.printing-master-class-list .portal-container,
+  body.printing-master-class-list .panel-card,
+  body.printing-master-class-list .panel-body {
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    max-width: none !important;
+    width: 100% !important;
+  }
+
+  body.printing-master-class-list .panel-header {
+    display: none !important;
+  }
+
+  body.printing-master-class-list .mcl-sheet {
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+  }
+
+  body.printing-master-class-list .mcl-subject-banner {
+    background: #f8fafc !important;
+    border: 1px solid #94a3b8 !important;
+    border-left: 4px solid #000000 !important;
+    color: #000000 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  body.printing-master-class-list .mcl-stat-pill {
+    background: #ffffff !important;
+    color: #000000 !important;
+    border: 1px solid #64748b !important;
+  }
+
+  body.printing-master-class-list .mcl-table {
+    font-size: 11.5pt !important;
+    border-collapse: collapse !important;
+  }
+
+  body.printing-master-class-list .mcl-table thead {
+    display: table-header-group;
+  }
+
+  body.printing-master-class-list .mcl-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  body.printing-master-class-list .mcl-table thead th {
+    background: #0b1d45 !important;
+    color: #ffffff !important;
+    border: 1px solid #0b1d45 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  body.printing-master-class-list .mcl-gender-row td {
+    background: #e2e8f0 !important;
+    color: #000000 !important;
+    border: 1px solid #64748b !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  body.printing-master-class-list .mcl-table td {
+    border: 1px solid #94a3b8 !important;
+    padding: 6px 10px !important;
+  }
+
+  body.printing-master-class-list .mcl-print-footer {
+    display: flex !important;
+    justify-content: space-between;
+    margin-top: 24px;
+    padding-top: 10px;
+    border-top: 1px solid #cbd5e1;
+    font-size: 10pt;
+    color: #334155;
+  }
 }

@@ -192,7 +192,11 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'Application is not in the Pending Application lifecycle state.';
   END IF;
 
-  v_student_no := 'STU-' || EXTRACT(YEAR FROM now())::text || '-' || lpad(v_student."lngStudentID"::text, 4, '0');
+  IF COALESCE(v_student."strStudentNo", '') ~ '^20[0-9]{6}$' THEN
+    v_student_no := btrim(v_student."strStudentNo");
+  ELSE
+    v_student_no := EXTRACT(YEAR FROM now())::integer::text || lpad(v_student."lngStudentID"::text, 4, '0');
+  END IF;
   UPDATE public."tblStudentInformation"
   SET "authUserId" = p_official_auth_user_id,
       "strAuthEmail" = p_auth_email,
