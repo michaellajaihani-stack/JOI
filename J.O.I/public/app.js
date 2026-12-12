@@ -285,6 +285,39 @@
     }
   }
 
+  const INTAKE_FIELD_LABELS = {
+    'personal.applicantType': 'Applicant Classification',
+    courseId: 'Degree Program Applying For',
+    'personal.title': 'Title',
+    'personal.firstName': 'First Name',
+    'personal.lastName': 'Last Name',
+    'personal.dob': 'Date of Birth',
+    'personal.sex': 'Sex',
+    'personal.email': 'Email Address',
+    'personal.telephone': 'Mobile Telephone',
+    'personal.address1': 'Street Address 1',
+    'personal.address2': 'Village / Barangay',
+    'personal.city': 'City',
+    'personal.postCode': 'Postal Code',
+    'education.highSchool': 'Senior High School / Last School Attended',
+    'education.lrn': 'Learner Reference Number (LRN)',
+    'education.strand': 'SHS Academic Track / Strand',
+    'education.gradYear': 'Year Graduated',
+    'education.gwa': 'General Weighted Average (GWA %)',
+    'family.fatherName': "Father's Full Name",
+    'family.fatherOccupation': "Father's Occupation",
+    'family.motherName': "Mother's Full Name",
+    'family.motherOccupation': "Mother's Occupation",
+    'family.emergencyContactName': 'Primary Emergency Contact Name',
+    'family.emergencyContactRelation': 'Relationship',
+    'family.emergencyContactPhone': 'Primary Emergency Contact Number',
+    'family.annualIncome': 'Household Annual Income Bracket'
+  };
+
+  function getIntakeMissingFieldLabels(errors) {
+    return Object.keys(errors || {}).map((key) => INTAKE_FIELD_LABELS[key] || key);
+  }
+
   function validateIntakeStep(stepNum) {
     const d = state.intakeDraft;
     const errors = {};
@@ -355,7 +388,11 @@
       req('family.annualIncome', d.family.annualIncome);
     }
 
-    return { valid: Object.keys(errors).length === 0, errors };
+    return {
+      valid: Object.keys(errors).length === 0,
+      errors,
+      missingLabels: getIntakeMissingFieldLabels(errors)
+    };
   }
 
   function focusFirstInvalidIntakeField(errors) {
@@ -4197,6 +4234,14 @@
             </div>
 
             <form id="applicant-intake-form" class="wizard-body" autocomplete="off" novalidate onsubmit="return false;">
+              ${Object.keys(errs).length > 0 ? `
+                <div class="alert-banner alert-danger" role="alert" style="margin-bottom:14px;">
+                  <div>
+                    <strong>Missing or Invalid Required Fields:</strong>
+                    ${escapeHtml(getIntakeMissingFieldLabels(errs).join(', '))}.
+                  </div>
+                </div>
+              ` : ''}
               ${stepBody}
             </form>
 
@@ -7738,21 +7783,24 @@
       if (targetStep > currentStep) {
         for (let s = currentStep; s < targetStep; s += 1) {
           if (s <= 3) {
-            const { valid, errors } = validateIntakeStep(s);
+            const { valid, errors, missingLabels } = validateIntakeStep(s);
             if (!valid) {
               state.intakeDraft.step = s;
               state.intakeErrors = errors;
               render();
               focusFirstInvalidIntakeField(errors);
-              showToast('Please complete all required fields before proceeding.', 'error');
+              showToast(`Please complete required fields on Step ${s}: ${missingLabels.join(', ')}.`, 'error');
               return;
             }
           } else if (s === 4) {
-            const { valid } = await validateAllRequiredAdmissionDocuments();
+            const { valid, errors: docErrs } = await validateAllRequiredAdmissionDocuments();
             if (!valid) {
               state.intakeDraft.step = 4;
               render();
-              showToast('Please attach valid PDF, PNG, or JPG files for all three required admission documents before proceeding to Review & Confirm.', 'error');
+              const missingDocLabels = ADMISSION_DOCUMENTS
+                .filter(({ category }) => docErrs[category])
+                .map(({ label }) => label);
+              showToast(`Missing or invalid required documents on Step 4: ${missingDocLabels.join(', ')}.`, 'error');
               return;
             }
           }
@@ -7870,13 +7918,13 @@
       try {
         const d = state.intakeDraft;
         for (const s of [1, 2, 3]) {
-          const { valid, errors } = validateIntakeStep(s);
+          const { valid, errors, missingLabels } = validateIntakeStep(s);
           if (!valid) {
             state.intakeDraft.step = s;
             state.intakeErrors = errors;
             render();
             focusFirstInvalidIntakeField(errors);
-            showToast(`Please complete all required fields on Step ${s} before submitting.`, 'error');
+            showToast(`Missing required fields on Step ${s}: ${missingLabels.join(', ')}.`, 'error');
             return;
           }
         }
@@ -7898,7 +7946,8 @@
         const submittedUsername = d.username || '';
         const submittedFullName = `${d.personal?.firstName || ''} ${d.personal?.lastName || ''}`.trim();
         const { yearLevel: _omitYearLevel, ...cleanEducation } = d.education || {};
-        const payload = { ...d, education: cleanEducation };
+        const { username: _omitUsername, password: _omitPassword, ...cleanDraft } = d;
+        const payload = { ...cleanDraft, education: cleanEducation };
         const res = await apiFetch('/api/applicant/apply', {
           method: 'POST',
           body: JSON.stringify(payload)

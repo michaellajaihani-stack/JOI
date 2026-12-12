@@ -2215,17 +2215,39 @@ async function createApplicant(body, req = null) {
   if (!confirmedReview) {
     throw new HttpError(400, 'You must review and confirm your application details before final submission.');
   }
-  const requiredValues = [
-    personal.applicantType, courseId, personal.title,
-    personal.firstName, personal.lastName, personal.dob, personal.sex || personal.gender, personal.email,
-    personal.telephone, personal.address1, personal.address2, personal.city,
-    personal.postCode, education.highSchool, education.lrn, education.strand,
-    education.gradYear, education.gwa, family.fatherName, family.fatherOccupation,
-    family.motherName, family.motherOccupation, family.emergencyContactName,
-    family.emergencyContactRelation, family.emergencyContactPhone, family.annualIncome
+  const requiredFieldChecks = [
+    ['Applicant Classification', personal.applicantType],
+    ['Degree Program Applying For', courseId],
+    ['Title', personal.title],
+    ['First Name', personal.firstName],
+    ['Last Name', personal.lastName],
+    ['Date of Birth', personal.dob],
+    ['Sex', personal.sex || personal.gender],
+    ['Email Address', personal.email],
+    ['Mobile Telephone', personal.telephone],
+    ['Street Address 1', personal.address1],
+    ['Village / Barangay', personal.address2],
+    ['City', personal.city],
+    ['Postal Code', personal.postCode],
+    ['Senior High School / Last School Attended', education.highSchool],
+    ['Learner Reference Number (LRN)', education.lrn],
+    ['SHS Academic Track / Strand', education.strand],
+    ['Year Graduated', education.gradYear],
+    ['General Weighted Average (GWA %)', education.gwa],
+    ["Father's Full Name", family.fatherName],
+    ["Father's Occupation", family.fatherOccupation],
+    ["Mother's Full Name", family.motherName],
+    ["Mother's Occupation", family.motherOccupation],
+    ['Primary Emergency Contact Name', family.emergencyContactName],
+    ['Relationship', family.emergencyContactRelation],
+    ['Primary Emergency Contact Number', family.emergencyContactPhone],
+    ['Household Annual Income Bracket', family.annualIncome]
   ];
-  if (requiredValues.some((value) => !String(value ?? '').trim())) {
-    throw new HttpError(400, 'Complete all required personal, academic, and family fields before submitting.');
+  const missingFields = requiredFieldChecks
+    .filter(([, value]) => !String(value ?? '').trim())
+    .map(([label]) => label);
+  if (missingFields.length > 0) {
+    throw new HttpError(400, `Missing required fields: ${missingFields.join(', ')}.`);
   }
   const normalizedSex = String(personal.sex || personal.gender || '').trim();
   if (!['Male', 'Female'].includes(normalizedSex)) {
