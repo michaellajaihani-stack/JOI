@@ -6582,34 +6582,6 @@
             <h3>Degree Programs / Course Catalog (${ov.courses.length})</h3>
           </div>
           <div class="panel-body">
-            <div style="background:#f8fafc;padding:14px;border-radius:10px;border:1px solid #cbd5e1;margin-bottom:16px;">
-              <h4 style="font-size:13.5px;margin-bottom:10px;color:var(--joi-navy-dark);">Add New Degree Program / Course</h4>
-              <div class="form-grid">
-                <div class="form-field">
-                  <label>Course Code</label>
-                  <input id="reg-course-code" type="text" placeholder="e.g. BSDS" />
-                </div>
-                <div class="form-field">
-                  <label>Course Description</label>
-                  <input id="reg-course-desc" type="text" placeholder="e.g. BS in Data Science" />
-                </div>
-                <div class="form-field">
-                  <label>Core College</label>
-                  <select id="reg-course-college">
-                    ${ov.colleges.map((college) => `<option value="${college.lngCollegeID}">${escapeHtml(college.strCollegeName)}</option>`).join('')}
-                  </select>
-                </div>
-                <div class="form-field">
-                  <label>Base Cost (PHP)</label>
-                  <input id="reg-course-cost" type="number" step="0.01" value="42500" />
-                </div>
-                <div class="form-field">
-                  <label>Duration (Years)</label>
-                  <input id="reg-course-years" type="number" min="1" max="6" value="4" />
-                </div>
-              </div>
-              <button class="btn btn-primary btn-sm" onclick="window.JOIApp.registrarSaveCourse()">+ Add Course</button>
-            </div>
             <div class="data-table-wrap">
               <table class="data-table">
                 <thead>
@@ -8921,23 +8893,6 @@
           body: JSON.stringify(payload)
         });
         state.registrarEditSection = null;
-        await refreshStaffPortal();
-        showToast(res.message, 'success');
-      } catch (err) {
-        showToast(err.message, 'error');
-      }
-    },
-    async registrarSaveCourse() {
-      try {
-        const courseCode = document.getElementById('reg-course-code').value;
-        const courseDescription = document.getElementById('reg-course-desc').value;
-        const courseCost = document.getElementById('reg-course-cost').value;
-        const durationYears = document.getElementById('reg-course-years').value;
-        const collegeId = document.getElementById('reg-course-college').value;
-        const res = await apiFetch('/api/registrar/course', {
-          method: 'POST',
-          body: JSON.stringify({ courseCode, courseDescription, courseCost, durationYears, collegeId })
-        });
         await refreshStaffPortal();
         showToast(res.message, 'success');
       } catch (err) {
