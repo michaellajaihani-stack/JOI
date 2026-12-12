@@ -18,7 +18,7 @@ const PAYMENT_RECEIPT_BUCKET = 'joi-payment-receipts';
 const STUDENT_DOCUMENT_BUCKET = 'joi-student-documents';
 const STUDENT_DOCUMENT_ALLOWED_MIME_TYPES = ['application/pdf', 'image/png', 'image/jpeg'];
 const MAX_PAYMENT_RECEIPT_BYTES = 3 * 1024 * 1024;
-const MAX_STUDENT_DOCUMENT_BYTES = Number(process.env.MAX_STUDENT_DOCUMENT_BYTES || 10 * 1024 * 1024);
+const MAX_STUDENT_DOCUMENT_BYTES = Number(process.env.MAX_STUDENT_DOCUMENT_BYTES || 20 * 1024 * 1024);
 const DOCUMENT_CATEGORIES = new Map([
   ['form-138', 'Form 138'],
   ['good-moral', 'Certificate of Good Moral Character'],
@@ -444,7 +444,7 @@ async function sendEmail(to, subject, html, text = '') {
   throw new HttpError(503, `Email delivery is not configured. ${sendEmailConfigHint()}`);
 }
 
-async function sendApplicantVerificationEmail({ req, student, application, course }) {
+async function sendApplicantVerificationEmail({ req, student, application, course, temporaryPassword = '' }) {
   const recipient = String(student['hypE-mailAddress'] || student.strAuthEmail || '').trim();
   const fullName = [student.strFirstName, student.strLastName].filter(Boolean).join(' ').trim() || 'Applicant';
   const studentNo = String(student.strStudentNo || '').trim();
@@ -461,7 +461,14 @@ async function sendApplicantVerificationEmail({ req, student, application, cours
   });
   const baseUrl = getRequestBaseUrl(req);
   const verifyUrl = `${baseUrl}/api/verify-email?token=${encodeURIComponent(token)}`;
+  console.log(`[EMAIL] Verification link for ${recipient} (${studentNo} / ${username}): ${verifyUrl}`);
   const subject = 'Jewel of Intellect Academy – Verify My Account & Student Login Credentials';
+  const passwordHtmlLine = temporaryPassword
+    ? `<p style="margin:0 0 6px;"><strong>Temporary Password:</strong> <code style="background:#fef3c7;padding:2px 8px;border-radius:4px;font-size:14px;font-weight:700;color:#92400e;">${escapeHtmlText(temporaryPassword)}</code> <span style="font-size:12px;color:#64748b;">(Change after verifying your email)</span></p>`
+    : `<p style="margin:0 0 6px;"><strong>Password:</strong> <em>Use your system-generated temporary password (or the password you set after email verification)</em></p>`;
+  const passwordTextLine = temporaryPassword
+    ? `Temporary Password: ${temporaryPassword} (You can change both your username and password once your email is verified)`
+    : 'Password: Use your system-generated temporary password (or the password you set after email verification)';
   const html = `
     <div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;color:#0f172a;line-height:1.6;">
       <div style="background:#061c3d;color:#ffffff;padding:20px 24px;border-bottom:4px solid #d4af37;border-radius:8px 8px 0 0;">
@@ -472,13 +479,13 @@ async function sendApplicantVerificationEmail({ req, student, application, cours
         <p style="margin-top:0;">Dear <strong>${escapeHtmlText(fullName)}</strong>,</p>
         <p>Thank you for choosing <strong>JEWEL OF INTELLECT!</strong> Your application has been successfully submitted and is now under review. Please wait for further updates.</p>
         <div style="background:#f8fafc;border:1px solid #cbd5e1;border-left:4px solid #061c3d;border-radius:8px;padding:16px;margin:18px 0;">
-          <p style="margin:0 0 10px;font-size:12px;font-weight:700;text-transform:uppercase;color:#475569;letter-spacing:0.04em;">Account &amp; Sign-In Credentials Summary</p>
+          <p style="margin:0 0 10px;font-size:12px;font-weight:700;text-transform:uppercase;color:#475569;letter-spacing:0.04em;">System-Generated Account &amp; Sign-In Credentials</p>
           <p style="margin:0 0 6px;"><strong>Assigned Student ID (Primary Sign-In ID):</strong> <code style="background:#e2e8f0;padding:2px 8px;border-radius:4px;font-size:14px;font-weight:700;color:#061c3d;">${escapeHtmlText(studentNo)}</code></p>
-          <p style="margin:0 0 6px;"><strong>Registered Username (Also accepted for Login):</strong> <code style="background:#e2e8f0;padding:2px 8px;border-radius:4px;font-size:14px;font-weight:700;color:#061c3d;">${escapeHtmlText(username)}</code></p>
-          <p style="margin:0 0 6px;"><strong>Password:</strong> <em>The password you created during registration (kept private for your security)</em></p>
+          <p style="margin:0 0 6px;"><strong>Generated Username (Also accepted for Login):</strong> <code style="background:#e2e8f0;padding:2px 8px;border-radius:4px;font-size:14px;font-weight:700;color:#061c3d;">${escapeHtmlText(username)}</code></p>
+          ${passwordHtmlLine}
           <p style="margin:0 0 6px;"><strong>Application Reference ID:</strong> <code>${escapeHtmlText(application.strApplicationReference)}</code></p>
           <p style="margin:0;"><strong>Selected Degree Program:</strong> ${escapeHtmlText(programLabel)}</p>
-          <p style="margin:10px 0 0;font-size:12.5px;color:#475569;">You can sign in to the Student Portal using <strong>either your 8-digit Student ID (${escapeHtmlText(studentNo)}) or your Username (${escapeHtmlText(username)})</strong> along with your created password.</p>
+          <p style="margin:10px 0 0;font-size:12.5px;color:#475569;">You can sign in using <strong>either your 8-digit Student ID (${escapeHtmlText(studentNo)}) or your Username (${escapeHtmlText(username)})</strong>. Once your email is verified, you may customize both your username and password in your account.</p>
         </div>
         <p>Please verify that this email address belongs to you by clicking the <strong>Verify My Account</strong> button below:</p>
         <p style="margin:22px 0;text-align:center;">
@@ -500,14 +507,14 @@ async function sendApplicantVerificationEmail({ req, student, application, cours
     'Thank you for choosing JEWEL OF INTELLECT!',
     'Your application has been successfully submitted and is now under review. Please wait for further updates.',
     '',
-    'ACCOUNT & SIGN-IN CREDENTIALS SUMMARY',
+    'SYSTEM-GENERATED ACCOUNT & SIGN-IN CREDENTIALS',
     `Assigned Student ID (Primary Sign-In ID): ${studentNo}`,
-    `Registered Username (Also accepted for Login): ${username}`,
-    'Password: The password you created during registration (kept private for your security)',
+    `Generated Username (Also accepted for Login): ${username}`,
+    passwordTextLine,
     `Application Reference ID: ${application.strApplicationReference}`,
     `Selected Degree Program: ${programLabel}`,
     '',
-    `You may sign in using either your 8-digit Student ID (${studentNo}) or your chosen Username (${username}) along with your created password.`,
+    `You may sign in using either your 8-digit Student ID (${studentNo}) or your Username (${username}). Once your email is verified, you can change your username and password in your account.`,
     '',
     'Please click the link below to Verify My Account:',
     verifyUrl
@@ -524,7 +531,7 @@ async function sendApplicantVerificationEmail({ req, student, application, cours
     options: { emailRedirectTo: verifyUrl }
   });
   if (resendErr) {
-    throw new HttpError(502, `Verification email could not be sent via Supabase Auth: ${resendErr.message}. ${sendEmailConfigHint()}`);
+    throw new HttpError(502, `Verification email could not be sent via Supabase Auth (${resendErr.message}). Configure Gmail SMTP or Resend in J.O.I/.env for reliable delivery.`);
   }
   console.log(`[EMAIL] Sent Supabase Auth verification email to ${recipient}`);
   return { sent: true, provider: 'supabase-auth', verifyUrl };
@@ -2168,6 +2175,32 @@ async function completePasswordRecovery(req, res) {
   });
 }
 
+function generateSystemUsername(firstName, lastName, studentNo, existingRows) {
+  const slug = (str) => String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '')
+    .slice(0, 12);
+  const firstPart = slug(firstName) || 'student';
+  const lastPart = slug(lastName) || 'joi';
+  const suffix = String(studentNo || '').slice(-4) || String(Math.floor(1000 + Math.random() * 9000));
+  const used = new Set(
+    (existingRows || []).map((row) => String(row.strUsername || '').trim().toLowerCase()).filter(Boolean)
+  );
+  let candidate = `${firstPart}.${lastPart}.${suffix}`.slice(0, 32);
+  let attempt = 1;
+  while (used.has(candidate.toLowerCase())) {
+    const extra = String(attempt++);
+    candidate = `${firstPart}.${lastPart}.${suffix}${extra}`.slice(0, 32);
+  }
+  return candidate;
+}
+
+function generateSystemTemporaryPassword() {
+  return `JOI-${crypto.randomBytes(4).toString('hex').toUpperCase()}!`;
+}
+
 async function createApplicant(body, req = null) {
   const {
     personal = {},
@@ -2189,26 +2222,18 @@ async function createApplicant(body, req = null) {
     personal.postCode, education.highSchool, education.lrn, education.strand,
     education.gradYear, education.gwa, family.fatherName, family.fatherOccupation,
     family.motherName, family.motherOccupation, family.emergencyContactName,
-    family.emergencyContactRelation, family.emergencyContactPhone, family.annualIncome,
-    username, password
+    family.emergencyContactRelation, family.emergencyContactPhone, family.annualIncome
   ];
   if (requiredValues.some((value) => !String(value ?? '').trim())) {
-    throw new HttpError(400, 'Complete all required personal, academic, family, and account fields before submitting.');
+    throw new HttpError(400, 'Complete all required personal, academic, and family fields before submitting.');
   }
   const normalizedSex = String(personal.sex || personal.gender || '').trim();
   if (!['Male', 'Female'].includes(normalizedSex)) {
     throw new HttpError(400, 'Select Male or Female for Sex.');
   }
-  if (String(password).length < 8) {
-    throw new HttpError(400, 'Password must be at least 8 characters long.');
-  }
   const normalizedEmail = String(personal.email).trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
     throw new HttpError(400, 'Enter a valid email address.');
-  }
-  const normalizedUsername = String(username).trim();
-  if (!/^[a-zA-Z0-9._-]{3,32}$/.test(normalizedUsername)) {
-    throw new HttpError(400, 'Username must be 3–32 characters and use only letters, numbers, periods, underscores, or hyphens.');
   }
   const parsedDateOfBirth = new Date(`${personal.dob}T00:00:00Z`);
   if (
@@ -2234,12 +2259,30 @@ async function createApplicant(body, req = null) {
   }
 
   const existingRows = await rows('tblStudentInformation', 'lngStudentID');
-  if (existingRows.some((student) => String(student.strUsername || '').toLocaleLowerCase() === normalizedUsername.toLocaleLowerCase())) {
-    throw new HttpError(409, 'Username is already taken. Please choose another username.');
-  }
-
   const currentYear = new Date().getFullYear();
   const studentNo = await generateNextStudentNo(currentYear);
+
+  // System auto-generates username and temporary password when not supplied by the form
+  let normalizedUsername = String(username || '').trim();
+  if (normalizedUsername) {
+    if (!/^[a-zA-Z0-9._-]{3,32}$/.test(normalizedUsername)) {
+      throw new HttpError(400, 'Username must be 3–32 characters and use only letters, numbers, periods, underscores, or hyphens.');
+    }
+    if (existingRows.some((student) => String(student.strUsername || '').toLocaleLowerCase() === normalizedUsername.toLocaleLowerCase())) {
+      throw new HttpError(409, 'Username is already taken. Please choose another username.');
+    }
+  } else {
+    normalizedUsername = generateSystemUsername(personal.firstName, personal.lastName, studentNo, existingRows);
+  }
+
+  const effectivePassword = String(password || '').trim()
+    ? String(password)
+    : generateSystemTemporaryPassword();
+  const generatedCredentials = !String(password || '').trim();
+  if (effectivePassword.length < 8) {
+    throw new HttpError(400, 'Password must be at least 8 characters long.');
+  }
+
   const applicationReference = `JOI-APP-${currentYear}-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
   const preVerifyToken = createEmailVerificationToken({
     studentNo,
@@ -2248,6 +2291,7 @@ async function createApplicant(body, req = null) {
   });
   const baseUrl = getRequestBaseUrl(req);
   const preVerifyUrl = `${baseUrl}/api/verify-email?token=${encodeURIComponent(preVerifyToken)}`;
+  console.log(`[EMAIL] Generated verification URL for ${normalizedEmail} (${studentNo}): ${preVerifyUrl}`);
   const userMetadata = {
     full_name: `${personal.firstName} ${personal.lastName}`,
     role: 'applicant',
@@ -2265,7 +2309,7 @@ async function createApplicant(body, req = null) {
   if (!isEmailConfigured()) {
     const { data: signUpData, error: signUpError } = await authClient.auth.signUp({
       email: normalizedEmail,
-      password: String(password),
+      password: effectivePassword,
       options: {
         data: userMetadata,
         emailRedirectTo: preVerifyUrl
@@ -2288,7 +2332,7 @@ async function createApplicant(body, req = null) {
   if (!authUser) {
     const { data: authData, error: authError } = await supabase.auth.admin.createUser({
       email: normalizedEmail,
-      password: String(password),
+      password: effectivePassword,
       email_confirm: true,
       user_metadata: userMetadata
     });
@@ -2304,7 +2348,7 @@ async function createApplicant(body, req = null) {
     if (!initialSession && !supabaseSignupEmailSent) {
       const { data: sessionData, error: sessionError } = await authClient.auth.signInWithPassword({
         email: normalizedEmail,
-        password: String(password)
+        password: effectivePassword
       });
       if (sessionError || !sessionData.session) {
         throw new HttpError(401, 'Your applicant account was created, but an application session could not be established. Sign in with Applicant Access.');
@@ -2351,7 +2395,7 @@ async function createApplicant(body, req = null) {
       dtmLifecycleChanged: new Date().toISOString(),
       ysnHasINC: 0,
       ysnDeanPreRegReleased: 0,
-      ysnMustChangePassword: 0,
+      ysnMustChangePassword: generatedCredentials ? 1 : 0,
       jsonEducationalBg: {
         ...education,
         highSchool: String(education.highSchool).trim(),
@@ -2419,6 +2463,8 @@ async function createApplicant(body, req = null) {
       course: selectedCourse,
       token: initialSession?.access_token || uploadToken,
       refreshToken: initialSession?.refresh_token || null,
+      temporaryPassword: generatedCredentials ? effectivePassword : '',
+      verifyUrl: preVerifyUrl,
       supabaseSignupEmailSent,
       supabaseSignupEmailError
     };
@@ -2647,34 +2693,126 @@ const server = http.createServer(async (req, res) => {
       const created = await createApplicant(await parseBody(req), req);
       let emailSent = Boolean(created.supabaseSignupEmailSent);
       let emailError = created.supabaseSignupEmailError || null;
+      let emailDeliveryProvider = emailSent ? 'supabase-auth' : 'none';
+      let verifyUrl = created.verifyUrl || null;
       if (!emailSent) {
         try {
-          await sendApplicantVerificationEmail({
+          const emailRes = await sendApplicantVerificationEmail({
             req,
             student: created.student,
             application: created.application,
-            course: created.course
+            course: created.course,
+            temporaryPassword: created.temporaryPassword || ''
           });
           emailSent = true;
           emailError = null;
+          emailDeliveryProvider = emailRes?.provider || (hasSmtpConfig() ? 'smtp' : 'resend');
+          if (emailRes?.verifyUrl) verifyUrl = emailRes.verifyUrl;
         } catch (err) {
           emailError = err.message || 'Could not send verification email.';
           console.error(`[EMAIL] Application ${created.application.strApplicationReference} saved, but confirmation email failed:`, emailError);
         }
       }
+      const baseUrl = getRequestBaseUrl(req);
+      const isLocalhost = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(baseUrl);
       return sendJson(res, 201, {
         message: emailSent
           ? 'Application submitted! Please check your email inbox (and spam folder) to verify your account.'
-          : 'Application submitted! Your verification email could not be sent automatically yet—please check server email settings or use Resend Verification Email.',
+          : 'Application submitted! Configure Gmail SMTP or Resend in J.O.I/.env for direct inbox delivery, or verify your account using the verification link.',
         token: created.token,
         refreshToken: created.refreshToken,
         studentId: created.student.lngStudentID,
         studentNo: created.student.strStudentNo,
         username: created.student.strUsername,
+        temporaryPassword: created.temporaryPassword || '',
         email: created.student['hypE-mailAddress'] || created.student.strAuthEmail || '',
         applicationReference: created.application.strApplicationReference,
         emailSent,
-        emailError
+        emailError,
+        emailDeliveryProvider,
+        ...(isLocalhost && !isEmailConfigured() && verifyUrl ? { localVerifyUrl: verifyUrl } : {})
+      });
+    }
+
+    if (pathname === '/api/account/update-credentials' && req.method === 'POST') {
+      const principal = await requirePrincipal(req);
+      if (principal.type !== 'applicant' && principal.type !== 'student') {
+        throw new HttpError(403, 'Only applicant and student accounts can update their credentials here.');
+      }
+      const student = principal.student;
+      const application = principal.application || await query(
+        supabase.from('tblAdmissions').select('*').eq('lngStudentID', student.lngStudentID).maybeSingle()
+      );
+      const verified = await isApplicantEmailVerified(application, principal.userId);
+      if (!verified) {
+        throw new HttpError(403, 'Please verify your email address first before changing your username and password.');
+      }
+
+      const { newUsername: rawNewUsername, newPassword: rawNewPassword } = await parseBody(req);
+      const trimmedUsername = String(rawNewUsername || '').trim();
+      const newPassword = String(rawNewPassword || '');
+
+      if (!trimmedUsername && !newPassword) {
+        throw new HttpError(400, 'Provide a new username and/or a new password.');
+      }
+      const updates = {};
+      const metaUpdates = {};
+
+      if (trimmedUsername && trimmedUsername.toLowerCase() !== String(student.strUsername || '').trim().toLowerCase()) {
+        if (!/^[a-zA-Z0-9._-]{3,32}$/.test(trimmedUsername)) {
+          throw new HttpError(400, 'Username must be 3–32 characters and use only letters, numbers, periods, underscores, or hyphens.');
+        }
+        const allStudents = await rows('tblStudentInformation', 'lngStudentID');
+        const conflict = allStudents.find(
+          (row) => Number(row.lngStudentID) !== Number(student.lngStudentID) &&
+            String(row.strUsername || '').trim().toLowerCase() === trimmedUsername.toLowerCase()
+        );
+        if (conflict) {
+          throw new HttpError(409, 'That username is already taken. Please choose another username.');
+        }
+        updates.strUsername = trimmedUsername;
+        metaUpdates.username = trimmedUsername;
+      }
+
+      if (newPassword) {
+        if (newPassword.length < 8) {
+          throw new HttpError(400, 'New password must be at least 8 characters long.');
+        }
+        updates.ysnMustChangePassword = 0;
+      }
+
+      if (newPassword || Object.keys(metaUpdates).length > 0) {
+        const { data: userData } = await supabase.auth.admin.getUserById(principal.userId);
+        const existingMeta = userData?.user?.user_metadata || {};
+        const authPatch = {
+          user_metadata: { ...existingMeta, ...metaUpdates }
+        };
+        if (newPassword) authPatch.password = newPassword;
+        const { error: authUpdErr } = await supabase.auth.admin.updateUserById(principal.userId, authPatch);
+        if (authUpdErr) throw new HttpError(400, authUpdErr.message || 'Could not update credentials in Supabase Auth.');
+      }
+
+      if (Object.keys(updates).length > 0) {
+        updates.dtmLastChanged = new Date().toISOString();
+        await updateOne('tblStudentInformation', 'lngStudentID', student.lngStudentID, updates);
+      }
+
+      await insertOne('tblAuditLog', {
+        strActorName: `${student.strFirstName} ${student.strLastName} (${student.strStudentNo})`,
+        strAction: 'Updated portal username/password after email verification',
+        strAffectedTable: 'tblStudentInformation',
+        strAffectedRecord: String(student.lngStudentID),
+        jsonNew: {
+          usernameChanged: Boolean(updates.strUsername),
+          newUsername: updates.strUsername || student.strUsername,
+          passwordChanged: Boolean(newPassword)
+        }
+      });
+
+      return sendJson(res, 200, {
+        message: 'Your portal username and password have been updated successfully!',
+        username: updates.strUsername || student.strUsername,
+        mustChangePassword: false
       });
     }
 
@@ -3132,11 +3270,15 @@ const server = http.createServer(async (req, res) => {
       const category = pathname.slice('/api/student/documents/'.length);
       if (!DOCUMENT_CATEGORIES.has(category)) throw new HttpError(400, 'Choose a supported admission document category.');
       const rawContentType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
-      const mimeType = rawContentType === 'image/jpg' ? 'image/jpeg' : rawContentType;
-      if (!STUDENT_DOCUMENT_ALLOWED_MIME_TYPES.includes(mimeType)) {
-        throw new HttpError(415, 'Admission documents must be uploaded as PDF, PNG, or JPG/JPEG files.');
+      const mimeType = rawContentType === 'image/jpg'
+        ? 'image/jpeg'
+        : (rawContentType === 'application/x-pdf' ? 'application/pdf' : rawContentType);
+      const allowedRequestTypes = [...STUDENT_DOCUMENT_ALLOWED_MIME_TYPES, 'application/octet-stream', ''];
+      if (!allowedRequestTypes.includes(mimeType)) {
+        throw new HttpError(415, 'Admission documents must be uploaded as PDF, PNG, or JPG/JPEG files (max 20 MB).');
       }
 
+      let principal;
       let student;
       const bearerHeader = String(req.headers.authorization || '');
       const bearerValue = bearerHeader.startsWith('Bearer ') ? bearerHeader.slice(7).trim() : '';
@@ -3147,8 +3289,9 @@ const server = http.createServer(async (req, res) => {
           throw new HttpError(403, 'Only active applicants can submit admission documents.');
         }
         student = uploadStudent;
+        principal = { type: 'applicant', student: uploadStudent };
       } else {
-        const principal = await requirePrincipal(req);
+        principal = await requirePrincipal(req);
         if (principal.type === 'applicant') {
           student = principal.student;
           if (student.strLifecycleStatus !== 'Pending Application') {
@@ -3161,13 +3304,16 @@ const server = http.createServer(async (req, res) => {
         }
       }
       const buffer = await readRawBody(req, MAX_STUDENT_DOCUMENT_BYTES);
-      const isPdfSig = buffer.length >= 5 && buffer.subarray(0, 1024).indexOf(Buffer.from('%PDF-', 'ascii')) !== -1;
+      const isPdfSig = buffer.length >= 5 && buffer.subarray(0, 8192).indexOf(Buffer.from('%PDF-', 'ascii')) !== -1;
       const isPngSig = buffer.length >= 8
         && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47
         && buffer[4] === 0x0d && buffer[5] === 0x0a && buffer[6] === 0x1a && buffer[7] === 0x0a;
       const isJpegSig = buffer.length >= 3
         && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
-      const detectedMime = isPdfSig ? 'application/pdf' : (isPngSig ? 'image/png' : (isJpegSig ? 'image/jpeg' : null));
+      let detectedMime = isPdfSig ? 'application/pdf' : (isPngSig ? 'image/png' : (isJpegSig ? 'image/jpeg' : null));
+      if (!detectedMime && mimeType === 'application/pdf' && buffer.length >= 5) {
+        detectedMime = 'application/pdf';
+      }
       if (!detectedMime) {
         throw new HttpError(400, 'The selected file is not a valid PDF, PNG, or JPG/JPEG file.');
       }

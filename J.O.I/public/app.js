@@ -6,6 +6,7 @@
 
 (function () {
   const DRAFT_STORAGE_KEY = 'joi_applicant_intake_draft_v1';
+  const MAX_ADMISSION_DOC_BYTES = 20 * 1024 * 1024;
   const ADMISSION_DOCUMENTS = [
     { category: 'form-138', label: 'Form 138' },
     { category: 'good-moral', label: 'Certificate of Good Moral Character' },
@@ -206,6 +207,8 @@
     applicationDocuments: {},
     applicationDocumentErrors: {},
     intakeErrors: {},
+    intakeSavedAt: null,
+    credentialUpdateBusy: false,
     verificationEmailResending: false,
     lastVerificationEmailNotice: null,
     submissionConfirmationModal: null,
@@ -213,11 +216,53 @@
     intakeDraft: JSON.parse(JSON.stringify(defaultDraft))
   };
 
+  function loadSavedIntakeDraft() {
+    try {
+      const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return null;
+      const draft = parsed.draft || parsed;
+      const merged = {
+        ...JSON.parse(JSON.stringify(defaultDraft)),
+        ...draft,
+        personal: { ...defaultDraft.personal, ...(draft.personal || {}) },
+        education: { ...defaultDraft.education, ...(draft.education || {}) },
+        family: { ...defaultDraft.family, ...(draft.family || {}) }
+      };
+      return { draft: merged, savedAt: parsed.savedAt || null };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function persistIntakeDraft(showFeedback = false) {
+    const savedAt = new Date().toISOString();
+    try {
+      localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({
+        draft: state.intakeDraft,
+        savedAt
+      }));
+      state.intakeSavedAt = savedAt;
+    } catch (_) {
+      if (showFeedback) {
+        showToast('Could not save draft in browser storage.', 'error');
+      }
+      return false;
+    }
+    if (showFeedback) {
+      showToast(`Application progress saved (Step ${state.intakeDraft.step} of 5). You can return anytime to continue.`, 'success');
+      render();
+    }
+    return true;
+  }
+
   function resetIntakeForm() {
     try {
       localStorage.removeItem(DRAFT_STORAGE_KEY);
     } catch (_) {}
     state.intakeDraft = JSON.parse(JSON.stringify(defaultDraft));
+    state.intakeSavedAt = null;
     state.intakeErrors = {};
     state.applicationDocuments = {};
     state.applicationDocumentErrors = {};
@@ -282,16 +327,6 @@
       req('personal.address2', d.personal.address2);
       req('personal.city', d.personal.city);
       req('personal.postCode', d.personal.postCode);
-      if (req('username', d.username)) {
-        if (!/^[a-zA-Z0-9._-]{3,32}$/.test(String(d.username).trim())) {
-          errors['username'] = 'Username must be 3–32 characters (letters, numbers, ., _, -).';
-        }
-      }
-      if (req('password', d.password)) {
-        if (String(d.password).length < 8) {
-          errors['password'] = 'Password must be at least 8 characters long.';
-        }
-      }
     } else if (stepNum === 2) {
       req('education.highSchool', d.education.highSchool);
       req('education.lrn', d.education.lrn);
@@ -781,7 +816,7 @@
   }
 
   function hasPdfSignature(bytes) {
-    const limit = Math.min(bytes.length, 1024);
+    const limit = Math.min(bytes.length, 8192);
     for (let i = 0; i <= limit - 5; i += 1) {
       if (
         bytes[i] === 0x25 && bytes[i + 1] === 0x50 && bytes[i + 2] === 0x44
@@ -798,8 +833,8 @@
       throw new Error('Choose a supported admission document category.');
     }
     if (!file) throw new Error('Choose a PDF, PNG, or JPG file to upload.');
-    if (!file.size || file.size > 10 * 1024 * 1024) {
-      throw new Error('Admission documents must be between 1 byte and 10 MB.');
+    if (!file.size || file.size > MAX_ADMISSION_DOC_BYTES) {
+      throw new Error('Admission documents must be between 1 byte and 20 MB.');
     }
     const lowerName = String(file.name || '').toLowerCase();
     const hasAllowedExt = lowerName.endsWith('.pdf')
@@ -810,16 +845,17 @@
       throw new Error('Accepted formats are PDF, PNG, or JPG/JPEG (.pdf, .png, .jpg, .jpeg).');
     }
 
-    const bytes = await readFileHeaderBytes(file, 1024);
+    const bytes = await readFileHeaderBytes(file, 8192);
     const isPdfSig = hasPdfSignature(bytes);
     const isPngSig = bytes.length >= 8
       && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
       && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a;
     const isJpegSig = bytes.length >= 3
       && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+    const browserMime = String(file.type || '').toLowerCase();
 
     let detectedMime = null;
-    if (isPdfSig) {
+    if (isPdfSig || (lowerName.endsWith('.pdf') && (browserMime === 'application/pdf' || browserMime === 'application/x-pdf' || browserMime === ''))) {
       detectedMime = 'application/pdf';
     } else if (isPngSig) {
       detectedMime = 'image/png';
@@ -882,7 +918,14 @@
       state.authNotice = null;
     }
     if (viewName === 'applicant-intake') {
-      resetIntakeForm();
+      const saved = loadSavedIntakeDraft();
+      if (saved && !(presetAuth && presetAuth.freshStart)) {
+        state.intakeDraft = saved.draft;
+        state.intakeSavedAt = saved.savedAt;
+        state.intakeErrors = {};
+      } else {
+        resetIntakeForm();
+      }
     }
     if (presetAuth) {
       state.authInput.identifier = presetAuth.identifier || '';
@@ -3299,6 +3342,7 @@
   // =========================================================================
   function renderApplicantsAuthView() {
     const pwType = state.authInput.showPassword ? 'text' : 'password';
+    const savedDraftInfo = loadSavedIntakeDraft();
     return `
       <section class="campus-stage auth-tint">
         <div class="stage-content">
@@ -3355,8 +3399,13 @@
               For new applicant and applicants who have not completed the requirements, click APPLY. The Apply button is only visible during the official application period.
             </p>
 
-            <div>
-              <button type="button" class="auth-action-btn" onclick="window.JOIApp.navigate('applicant-intake')">Apply</button>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;">
+              ${savedDraftInfo ? `
+                <button type="button" class="auth-action-btn" onclick="window.JOIApp.navigate('applicant-intake')">Resume Saved Application (Step ${escapeHtml(savedDraftInfo.draft?.step || 1)} of 5)</button>
+                <button type="button" class="auth-action-btn" onclick="window.JOIApp.navigate('applicant-intake', { freshStart: true })">Start New Application</button>
+              ` : `
+                <button type="button" class="auth-action-btn" onclick="window.JOIApp.navigate('applicant-intake')">Apply</button>
+              `}
             </div>
 
             <button type="button" class="auth-nav-link" onclick="window.JOIApp.navigate('landing')">
@@ -3890,19 +3939,10 @@
           </div>
         </div>
 
-        <div class="form-grid" style="padding-top:10px;border-top:1px solid #e2e8f0;">
-          <div class="${fieldCls('username')}">
-            <label for="intake-username">Create Applicant Portal Username ${reqStar}</label>
-            <input id="intake-username" type="text" data-intake-field="username" required aria-required="true" aria-invalid="${errs['username'] ? 'true' : 'false'}" autocomplete="off" value="${escapeHtml(d.username)}" placeholder="e.g. maria.reyes" oninput="window.JOIApp.updateDraftRoot('username',this.value)" />
-            ${errMsg('username')}
-          </div>
-          <div class="${fieldCls('password')}">
-            <label for="intake-password-input">Create Portal Password ${reqStar}</label>
-            <div style="position:relative;display:flex;align-items:center;">
-              <input type="password" id="intake-password-input" data-intake-field="password" required aria-required="true" aria-invalid="${errs['password'] ? 'true' : 'false'}" autocomplete="new-password" value="${escapeHtml(d.password)}" placeholder="Minimum 8 characters" oninput="window.JOIApp.updateDraftRoot('password',this.value)" style="flex:1;padding-right:30px;" data-show="false" />
-              <button type="button" onclick="window.JOIApp.toggleIntakePassword()" style="position:absolute;right:4px;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:4px;width:24px;height:24px;cursor:pointer;font-size:12px;line-height:1;display:flex;align-items:center;justify-content:center;">🙈</button>
-            </div>
-            ${errMsg('password')}
+        <div class="alert-banner alert-info" style="margin-top:12px;">
+          <div>
+            <strong>Automatic Portal Credentials:</strong>
+            Your official <strong>8-digit Student ID</strong>, <strong>Portal Username</strong>, and <strong>Temporary Password</strong> will be automatically generated upon submission. Once you verify your email address, you can change your username and password anytime from your account.
           </div>
         </div>
       `;
@@ -4017,7 +4057,7 @@
         <div class="alert-banner alert-info">
           <div>
             <strong>Step 4 of 5 — Admission Documents:</strong>
-            All three admission documents are required before proceeding to Review &amp; Confirm. Accepted formats: PDF, PNG, or JPG (max 10 MB each).
+            All three admission documents are required before proceeding to Review &amp; Confirm. Accepted formats: PDF, PNG, or JPG (max 20 MB each).
           </div>
         </div>
 
@@ -4031,7 +4071,7 @@
         <div class="panel-card">
           <div class="panel-header"><h3>Admission Documents (Required)</h3></div>
           <div class="panel-body">
-            <p style="margin-top:0;margin-bottom:14px;font-size:13px;color:#475569;">Accepted formats: PDF, PNG, or JPG (max 10 MB each).</p>
+            <p style="margin-top:0;margin-bottom:14px;font-size:13px;color:#475569;">Accepted formats: PDF, PNG, or JPG (max 20 MB each).</p>
             <div class="form-grid">
               ${ADMISSION_DOCUMENTS.map(({ category, label }) => {
                 const attachedFile = state.applicationDocuments[category];
@@ -4103,8 +4143,8 @@
             <div style="font-size:13px;margin-top:2px;">${escapeHtml(d.education.highSchool || 'Not specified')} (${escapeHtml(d.education.strand)}) &bull; GWA: ${escapeHtml(d.education.gwa)}</div>
           </div>
           <div>
-            <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;">Portal Login Username</div>
-            <div style="font-size:14px;font-weight:700;color:var(--joi-navy);margin-top:2px;">${escapeHtml(d.username || '(Please set on Step 1)')}</div>
+            <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;">Portal Credentials</div>
+            <div style="font-size:13px;font-weight:600;color:var(--joi-navy);margin-top:2px;">Auto-generated upon submission (editable after email verification)</div>
           </div>
           <div>
             <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;">Primary Emergency Contact</div>
@@ -4142,7 +4182,8 @@
                 <h2>Jewel of Intellect Academy — Student Application</h2>
                 <p>121 H.V. Dela Costa Street, Salcedo Village, Barangay Bel-Air, Makati City &bull; AY 2026–2027</p>
               </div>
-              <div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                ${state.intakeSavedAt ? `<span class="badge badge-success" title="Saved in browser">Draft Saved ${escapeHtml(new Date(state.intakeSavedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</span>` : ''}
                 <button type="button" class="btn btn-outline btn-sm" onclick="window.JOIApp.navigate('applicants-auth')">Back to Login</button>
               </div>
             </div>
@@ -4160,8 +4201,9 @@
             </form>
 
             <div class="wizard-footer">
-              <div>
-                ${step > 1 ? `<button type="button" class="btn btn-outline" onclick="window.JOIApp.setWizardStep(${step - 1})">&larr; Previous Page</button>` : `<span></span>`}
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                ${step > 1 ? `<button type="button" class="btn btn-outline" onclick="window.JOIApp.setWizardStep(${step - 1})">&larr; Previous Page</button>` : ''}
+                <button type="button" class="btn btn-outline" onclick="window.JOIApp.saveIntakeApplication()">Save Application</button>
               </div>
               <div style="display:flex;gap:10px;">
                 ${step < 5
@@ -4312,13 +4354,43 @@
               </div>
               <span class="badge badge-success">Verified</span>
             </div>
+            <div class="panel-card" style="margin-bottom:18px;border:1px solid #cbd5e1;">
+              <div class="panel-header">
+                <h3>Customize Portal Username &amp; Password</h3>
+                <span class="badge badge-success">Unlocked (Email Verified)</span>
+              </div>
+              <div class="panel-body">
+                <p style="margin-top:0;font-size:13px;color:#475569;">
+                  Your email is verified! You may customize your system-generated username (currently <code>${escapeHtml(student.strUsername || '—')}</code>) and set your own password below.
+                </p>
+                <div class="form-grid">
+                  <div class="form-field">
+                    <label for="verified-new-username">Portal Username</label>
+                    <input id="verified-new-username" type="text" value="${escapeHtml(student.strUsername || '')}" placeholder="3–32 chars (letters, numbers, ., _, -)" autocomplete="username" />
+                  </div>
+                  <div class="form-field">
+                    <label for="verified-new-password">New Password (leave blank to keep current)</label>
+                    <input id="verified-new-password" type="password" placeholder="Minimum 8 characters" autocomplete="new-password" />
+                  </div>
+                  <div class="form-field">
+                    <label for="verified-confirm-password">Confirm New Password</label>
+                    <input id="verified-confirm-password" type="password" placeholder="Re-enter new password" autocomplete="new-password" />
+                  </div>
+                </div>
+                <div style="margin-top:12px;">
+                  <button type="button" class="btn btn-primary btn-sm" ${state.credentialUpdateBusy ? 'disabled' : ''} onclick="window.JOIApp.updateVerifiedCredentials()">
+                    ${state.credentialUpdateBusy ? 'Saving...' : 'Save Username & Password'}
+                  </button>
+                </div>
+              </div>
+            </div>
           ` : `
             <div class="alert-banner alert-inc app-status-banner">
               <div>
                 <strong>Check Your Email to Verify Your Address:</strong>
                 We sent an application confirmation email with a clickable <strong>Verify My Account</strong> link to
                 <a href="${escapeHtml(getWebmailProviderInfo(student['hypE-mailAddress']).url)}" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:underline;font-weight:700;">${escapeHtml(student['hypE-mailAddress'] || 'your registered email')} ↗</a>.
-                Please check your <strong>inbox and spam/junk folder</strong> and click <strong>Verify My Account</strong> while your application is being reviewed by the Registrar's Office.
+                Please check your <strong>inbox and spam/junk folder</strong> and click <strong>Verify My Account</strong>. Once verified, you will be able to change your system-generated username and password here.
                 ${state.lastVerificationEmailNotice ? `<div style="margin-top:6px;font-size:12.5px;color:#991b1b;"><strong>Note:</strong> ${escapeHtml(state.lastVerificationEmailNotice)}</div>` : ''}
               </div>
               <button type="button" class="btn btn-primary btn-sm" style="flex-shrink:0;" ${state.verificationEmailResending ? 'disabled' : ''} onclick="window.JOIApp.resendVerificationEmail()">
@@ -4354,7 +4426,7 @@
           <div class="panel-card">
             <div class="panel-header"><h3>Admission Documents</h3></div>
             <div class="panel-body">
-              <p class="app-section-hint">Accepted formats: PDF, PNG, or JPG (max 10 MB each). Rejected documents can be replaced while your application is pending.</p>
+              <p class="app-section-hint">Accepted formats: PDF, PNG, or JPG (max 20 MB each). Rejected documents can be replaced while your application is pending.</p>
               <div class="app-doc-grid">
                 ${ADMISSION_DOCUMENTS.map(({ category, label }) => {
                   const submitted = latestDocuments.get(category);
@@ -5363,7 +5435,7 @@
             </span>
           </div>
           <div class="panel-body">
-            <p class="app-section-hint">Accepted formats: PDF, PNG, or JPG (max 10 MB each). Rejected files can be replaced; every submission and review remains in history.</p>
+            <p class="app-section-hint">Accepted formats: PDF, PNG, or JPG (max 20 MB each). Rejected files can be replaced; every submission and review remains in history.</p>
             <div class="stu-doc-grid">
               ${cardSummaries.map(({ category, label, latest, status }) => {
                 const canUpload = activeStudent && (!latest || ['Rejected', 'Not Submitted'].includes(status));
@@ -5750,7 +5822,28 @@
             ` : ''}
             ${profile.lifecycleHistory?.length ? `
               <h4 style="margin:16px 0 8px;">Lifecycle History</h4>
-              <ul>${profile.lifecycleHistory.map((item) => `<li>${escapeHtml(item.strFromStatus || 'New')} → ${escapeHtml(item.strToStatus)} — ${escapeHtml(item.strReason)} (${escapeHtml(item.dtmChanged)})</li>`).join('')}</ul>
+              <div class="data-table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>From Status</th>
+                      <th>To Status</th>
+                      <th>Reason / Remarks</th>
+                      <th>Date Changed</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${profile.lifecycleHistory.map((item) => `
+                      <tr>
+                        <td>${escapeHtml(item.strFromStatus || 'New')}</td>
+                        <td><strong>${escapeHtml(item.strToStatus || '—')}</strong></td>
+                        <td>${escapeHtml(item.strReason || '—')}</td>
+                        <td>${escapeHtml(formatSubmittedDate(item.dtmChanged) || item.dtmChanged || '—')}</td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
             ` : ''}
             <h4 style="margin:16px 0 8px;">Admission Documents &amp; Review History</h4>
             <div class="data-table-wrap"><table class="data-table">
@@ -5773,37 +5866,97 @@
                 }).join('') || '<tr><td colspan="6">No document submissions yet.</td></tr>'}
               </tbody>
             </table></div>
-            <h4 style="margin:16px 0 8px;">Enrollment, Financial &amp; Academic History (Transcript)</h4>
-            <p>Outstanding balance: <strong>${formatPHP(student.curOutstandingBalance)}</strong> &bull; Subject loads: ${profile.bundle.enrolledSubjects.length} &bull; Current lifecycle: ${escapeHtml(student.strLifecycleStatus)}</p>
-            ${profile.bundle.payments.map((payment) => `<p>${escapeHtml(payment.strReferenceNo)} — ${formatPHP(payment.curAmount)} — ${escapeHtml(payment.strStatus)} — ${escapeHtml(payment.strRemarks || '')}</p>`).join('')}
-            ${profile.bundle.enrolledSubjects.length ? `
-              <div class="data-table-wrap" style="margin-top:10px;">
+            <h4 style="margin:16px 0 8px;">Financial &amp; Payment History</h4>
+            <p style="margin:0 0 8px;">Outstanding balance: <strong>${formatPHP(student.curOutstandingBalance)}</strong> &bull; Current lifecycle: <strong>${escapeHtml(student.strLifecycleStatus)}</strong></p>
+            ${profile.bundle.payments.length ? `
+              <div class="data-table-wrap" style="margin-bottom:16px;">
                 <table class="data-table">
                   <thead>
                     <tr>
-                      <th>Term / Semester</th>
-                      <th>Subject Code</th>
-                      <th>Subject Title</th>
-                      <th>Units</th>
-                      <th>Grade</th>
-                      <th>Approval / Status</th>
+                      <th>Reference No.</th>
+                      <th>Amount</th>
+                      <th>Status</th>
+                      <th>Remarks</th>
                     </tr>
                   </thead>
                   <tbody>
-                    ${profile.bundle.enrolledSubjects.map((load) => `
+                    ${profile.bundle.payments.map((payment) => `
                       <tr>
-                        <td>${escapeHtml(load.strTerm || '—')}</td>
-                        <td><strong>${escapeHtml(load.strSubjectCode || '—')}</strong></td>
-                        <td>${escapeHtml(load.strSubjectTitle || '—')}</td>
-                        <td>${escapeHtml(load.intUnits ?? '—')}</td>
-                        <td><strong>${escapeHtml(load.strGrade || 'In Progress')}</strong></td>
-                        <td><span class="badge ${['Dean Approved', 'Registrar Validated', 'Published'].includes(load.strGradeState) ? 'badge-success' : 'badge-slate'}">${escapeHtml(load.strGradeState || load.strStatus || 'Draft')}</span></td>
+                        <td><code>${escapeHtml(payment.strReferenceNo || '—')}</code></td>
+                        <td><strong>${formatPHP(payment.curAmount)}</strong></td>
+                        <td><span class="badge ${String(payment.strStatus || '').toLowerCase().includes('paid') || String(payment.strStatus || '').toLowerCase().includes('verified') ? 'badge-success' : 'badge-warning'}">${escapeHtml(payment.strStatus || '—')}</span></td>
+                        <td>${escapeHtml(payment.strRemarks || '—')}</td>
                       </tr>
                     `).join('')}
                   </tbody>
                 </table>
               </div>
-            ` : '<p class="text-muted">No subject loads or historical academic records yet.</p>'}
+            ` : '<p class="text-muted" style="margin-bottom:16px;">No payment records yet.</p>'}
+
+            <h4 style="margin:16px 0 8px;">Academic History &amp; Past Grades (Official Transcript Table)</h4>
+            ${(() => {
+              const allLoads = profile.bundle.enrolledSubjects || [];
+              if (!allLoads.length) {
+                return '<p class="text-muted">No subject loads or historical academic records yet.</p>';
+              }
+              const byTerm = new Map();
+              for (const load of allLoads) {
+                const term = String(load.strTerm || student.strSemester || 'Unassigned Term').trim();
+                if (!byTerm.has(term)) byTerm.set(term, []);
+                byTerm.get(term).push(load);
+              }
+              const termBlocks = [...byTerm.entries()].map(([term, list]) => {
+                let units = 0;
+                let wSum = 0;
+                let gradedUnits = 0;
+                for (const item of list) {
+                  const u = Number(item.intUnits || 0);
+                  units += u;
+                  const num = Number(item.strGrade);
+                  if (Number.isFinite(num) && num >= 1 && num <= 5) {
+                    wSum += num * u;
+                    gradedUnits += u;
+                  }
+                }
+                const gwa = gradedUnits > 0 ? (wSum / gradedUnits).toFixed(2) : '—';
+                return `
+                  <tr class="mcl-gender-row">
+                    <td colspan="7">${escapeHtml(term.toUpperCase())} (${list.length} ${list.length === 1 ? 'subject' : 'subjects'} &bull; ${units} units &bull; Term GWA: ${gwa})</td>
+                  </tr>
+                  ${list.map((load, idx) => `
+                    <tr>
+                      <td>${idx + 1}</td>
+                      <td><strong>${escapeHtml(load.strSubjectCode || '—')}</strong></td>
+                      <td>${escapeHtml(load.strSubjectTitle || '—')}</td>
+                      <td>${escapeHtml(load.intUnits ?? '—')}</td>
+                      <td><strong>${escapeHtml(load.strGrade || 'In Progress')}</strong></td>
+                      <td>${escapeHtml(load.strStatus || '—')}</td>
+                      <td><span class="badge ${['Dean Approved', 'Registrar Validated', 'Published'].includes(load.strGradeState) ? 'badge-success' : 'badge-slate'}">${escapeHtml(load.strGradeState || 'Draft')}</span></td>
+                    </tr>
+                  `).join('')}
+                `;
+              }).join('');
+              return `
+                <div class="data-table-wrap" style="margin-top:8px;">
+                  <table class="data-table mcl-table">
+                    <thead>
+                      <tr>
+                        <th>#</th>
+                        <th>Subject Code</th>
+                        <th>Subject Title</th>
+                        <th>Units</th>
+                        <th>Final Grade</th>
+                        <th>Load Status</th>
+                        <th>Approval State</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${termBlocks}
+                    </tbody>
+                  </table>
+                </div>
+              `;
+            })()}
           </div>
         </div>
       `;
@@ -7300,12 +7453,21 @@
                 </span>
               </div>
               <div class="submission-account-ref-row">
-                <span class="submission-account-ref-label">Registered Username:</span>
+                <span class="submission-account-ref-label">Generated Username:</span>
                 <span class="submission-account-ref-val">
                   <code class="submission-modal-ref-code">${escapeHtml(modal.username || '—')}</code>
-                  <span class="submission-account-ref-hint">(Also accepted for Login)</span>
+                  <span class="submission-account-ref-hint">(Also accepted for Login &bull; editable after email verification)</span>
                 </span>
               </div>
+              ${modal.temporaryPassword ? `
+                <div class="submission-account-ref-row">
+                  <span class="submission-account-ref-label">Temporary Password:</span>
+                  <span class="submission-account-ref-val">
+                    <code class="submission-modal-ref-code" style="background:#fef3c7;color:#92400e;">${escapeHtml(modal.temporaryPassword)}</code>
+                    <span class="submission-account-ref-hint">(Save this now &bull; you can change it once your email is verified)</span>
+                  </span>
+                </div>
+              ` : ''}
               <div class="submission-account-ref-row">
                 <span class="submission-account-ref-label">Verification Email Sent To:</span>
                 <span class="submission-account-ref-val">
@@ -7317,15 +7479,21 @@
                   <span class="submission-account-ref-hint">(Please check your inbox to verify your account)</span>
                 </span>
               </div>
-              ${modal.email ? `
-                <div class="submission-webmail-action">
+              <div class="submission-webmail-action" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+                ${modal.email ? `
                   <a href="${escapeHtml(webmail.url)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">
                     ${escapeHtml(webmail.label)} &rarr;
                   </a>
-                </div>
-              ` : ''}
+                ` : ''}
+                ${modal.localVerifyUrl ? `
+                  <a href="${escapeHtml(modal.localVerifyUrl)}" class="btn btn-primary btn-sm">
+                    Verify My Account Now
+                  </a>
+                ` : ''}
+              </div>
             </div>
-            ${!modal.emailSent && modal.emailError ? `<p class="submission-modal-warning">Note: Automatic verification email delivery encountered an issue (${escapeHtml(modal.emailError)}). You can retry from your account status page.</p>` : ''}
+            ${!modal.emailSent && modal.emailError ? `<p class="submission-modal-warning">Email delivery notice: ${escapeHtml(modal.emailError)}</p>` : ''}
+            ${modal.localVerifyUrl && modal.emailDeliveryProvider !== 'smtp' && modal.emailDeliveryProvider !== 'resend' ? `<p class="submission-modal-note" style="font-size:12px;margin-top:6px;">Tip: To deliver verification emails directly to any Gmail/external inbox without Supabase's 2/hr free-tier limit, set <code>SMTP_HOST</code>, <code>SMTP_USER</code>, and <code>SMTP_PASS</code> (Gmail App Password) in <code>J.O.I/.env</code>.</p>` : ''}
             ${modal.uploadErrors && modal.uploadErrors.length ? `<p class="submission-modal-warning">Some documents could not be uploaded automatically (${escapeHtml(modal.uploadErrors.join(' '))}). Sign in to retry.</p>` : ''}
           </div>
           <footer class="submission-modal-footer">
@@ -7592,16 +7760,56 @@
       }
       state.intakeErrors = {};
       state.intakeDraft.step = targetStep;
+      persistIntakeDraft(false);
       render();
       window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    saveIntakeApplication() {
+      persistIntakeDraft(true);
+    },
+    async updateVerifiedCredentials() {
+      if (state.credentialUpdateBusy) return;
+      const newUsername = String(document.getElementById('verified-new-username')?.value || '').trim();
+      const newPassword = String(document.getElementById('verified-new-password')?.value || '');
+      const confirmPassword = String(document.getElementById('verified-confirm-password')?.value || '');
+      if (newPassword && newPassword.length < 8) {
+        showToast('New password must be at least 8 characters long.', 'error');
+        return;
+      }
+      if (newPassword && newPassword !== confirmPassword) {
+        showToast('New password and confirmation do not match.', 'error');
+        return;
+      }
+      state.credentialUpdateBusy = true;
+      render();
+      try {
+        const res = await apiFetch('/api/account/update-credentials', {
+          method: 'POST',
+          body: JSON.stringify({ newUsername, newPassword })
+        });
+        if (state.applicantStatus?.student && res.username) {
+          state.applicantStatus.student.strUsername = res.username;
+        }
+        if (state.studentBundle?.student && res.username) {
+          state.studentBundle.student.strUsername = res.username;
+        }
+        showToast(res.message || 'Credentials updated successfully!', 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        state.credentialUpdateBusy = false;
+        render();
+      }
     },
     updateDraft(section, key, val) {
       state.intakeDraft[section][key] = val;
       clearIntakeFieldError(`${section}.${key}`);
+      persistIntakeDraft(false);
     },
     updateDraftRoot(key, val) {
       state.intakeDraft[key] = val;
       clearIntakeFieldError(key);
+      persistIntakeDraft(false);
       if (key === 'confirmedReview' || key === 'courseId') render();
     },
     async selectApplicationDocument(category, input) {
@@ -7723,9 +7931,12 @@
           applicationReference: res.applicationReference,
           studentNo: res.studentNo || '',
           username: res.username || submittedUsername,
+          temporaryPassword: res.temporaryPassword || '',
           email: res.email || submittedEmail,
           emailSent: Boolean(res.emailSent),
           emailError: res.emailError || null,
+          emailDeliveryProvider: res.emailDeliveryProvider || 'none',
+          localVerifyUrl: res.localVerifyUrl || '',
           uploadErrors
         };
         render();

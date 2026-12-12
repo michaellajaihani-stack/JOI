@@ -24,3 +24,9 @@ BEGIN
   RETURN NEW;
 END;
 $$;
+
+-- Increase student admission document bucket limit to 20 MB and allow PDF, PNG, JPG
+UPDATE storage.buckets
+SET file_size_limit = 20971520,
+    allowed_mime_types = ARRAY['application/pdf', 'image/png', 'image/jpeg']
+WHERE id = 'joi-student-documents';
