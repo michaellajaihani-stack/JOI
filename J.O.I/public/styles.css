@@ -368,6 +368,14 @@ body {
   color: #181818;
 }
 
+.auth-apply-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-start;
+  text-align: left;
+}
+
 .auth-nav-link {
   display: block;
   text-align: center;

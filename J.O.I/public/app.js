@@ -3435,7 +3435,7 @@
               For new applicant and applicants who have not completed the requirements, click APPLY. The Apply button is only visible during the official application period.
             </p>
 
-            <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;">
+            <div class="auth-apply-row">
               ${savedDraftInfo ? `
                 <button type="button" class="auth-action-btn" onclick="window.JOIApp.navigate('applicant-intake')">Resume Saved Application (Step ${escapeHtml(savedDraftInfo.draft?.step || 1)} of 5)</button>
                 <button type="button" class="auth-action-btn" onclick="window.JOIApp.navigate('applicant-intake', { freshStart: true })">Start New Application</button>
