@@ -7674,7 +7674,16 @@
         ${renderCurriculumPanel(ov.curriculum, deanCourseCodes, `${ov.college?.strCollegeName || 'College'} — Assigned Program Curricula`)}
       `;
     } else if (state.staffTab === 'dean-grade-approvals') {
-      const activeDeanLoads = (ov.subjectLoads || []).filter((load) => isActiveClassRosterLoad(load));
+      const excludedPrintStatuses = new Set(['graduated', 'dropped', 'drop out', 'transferred']);
+      const studentById = new Map((ov.students || []).map((s) => [String(s.lngStudentID), s]));
+      const activeDeanLoads = (ov.subjectLoads || []).filter((load) => {
+        if (!isActiveClassRosterLoad(load)) return false;
+        const studentRec = studentById.get(String(load.lngStudentID)) || {};
+        const lifecycle = String(load.strLifecycleStatus || studentRec.strLifecycleStatus || '').trim().toLowerCase();
+        const enrollment = String(load.strEnrollmentStatus || studentRec.strEnrollmentStatus || '').trim().toLowerCase();
+        if (excludedPrintStatuses.has(lifecycle) || excludedPrintStatuses.has(enrollment)) return false;
+        return ['unofficially enrolled', 'officially enrolled'].includes(lifecycle);
+      });
       const deanStudents = [...new Map(activeDeanLoads.map((load) => [
         String(load.lngStudentID),
         load
@@ -7684,9 +7693,11 @@
           <div class="panel-header"><h3>Print Registration Forms</h3></div>
           <div class="panel-body" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <select id="dean-registration-print-student" style="min-width:280px;padding:8px;border:1px solid #cbd5e1;border-radius:6px;">
-              ${deanStudents.map((s) => `
-                <option value="${s.lngStudentID}">${escapeHtml(s.strStudentNo)} &mdash; ${escapeHtml(s.strLastName)}, ${escapeHtml(s.strFirstName)}</option>
-              `).join('')}
+              ${deanStudents.length
+                ? deanStudents.map((s) => `
+                  <option value="${s.lngStudentID}">${escapeHtml(s.strStudentNo)} &mdash; ${escapeHtml(s.strLastName)}, ${escapeHtml(s.strFirstName)}</option>
+                `).join('')
+                : '<option value="">No active enrolled students available</option>'}
             </select>
             <button class="btn btn-outline btn-sm" ${deanStudents.length ? '' : 'disabled'} onclick="window.JOIApp.printSelectedRegistrationForm('pre-registration', 'dean-registration-print-student')">Pre-Registration Form</button>
             <button class="btn btn-primary btn-sm" ${deanStudents.length ? '' : 'disabled'} onclick="window.JOIApp.printSelectedRegistrationForm('official-registration', 'dean-registration-print-student')">Official Registration Form</button>

@@ -3432,11 +3432,10 @@ const server = http.createServer(async (req, res) => {
       }
       if (!student) throw new HttpError(404, 'Student record not found.');
       if (
-        principal.type === 'student' &&
         formType === 'pre-registration' &&
         !['Unofficially Enrolled', 'Officially Enrolled'].includes(student.strLifecycleStatus)
       ) {
-        throw new HttpError(403, 'Historical student accounts cannot print current pre-registration forms.');
+        throw new HttpError(403, 'Pre-Registration Forms are not available for graduated, dropped, transferred, or inactive student accounts.');
       }
       if (formType === 'official-registration' && student.strLifecycleStatus !== 'Officially Enrolled') {
         throw new HttpError(403, 'The Official Registration Form is available only after Registrar approval of enrollment.');
