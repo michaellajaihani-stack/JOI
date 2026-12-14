@@ -502,6 +502,9 @@ async function sendEmail(to, subject, html, text = '') {
       host: process.env.SMTP_HOST,
       port,
       secure,
+      connectionTimeout: 5000,
+      greetingTimeout: 5000,
+      socketTimeout: 6000,
       auth: {
         user: process.env.SMTP_USER,
         pass: process.env.SMTP_PASS
@@ -528,6 +531,7 @@ async function sendEmail(to, subject, html, text = '') {
     const sendViaResend = async (fromAddress) => {
       const response = await fetch('https://api.resend.com/emails', {
         method: 'POST',
+        signal: AbortSignal.timeout(6000),
         headers: {
           Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
           'Content-Type': 'application/json'
@@ -2456,11 +2460,10 @@ async function forgotPassword(req, res) {
 
   const target = await findRecoveryTargetByEmail(normalizedEmail);
   const recoveryEmail = target?.targetAuthEmail || normalizedEmail;
-  const isLocalhost = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(baseUrl);
 
   let emailSent = false;
   let emailError = null;
-  let localResetUrl = null;
+  let fallbackResetUrl = null;
 
   const generateRecoveryUrl = async () => {
     const { data: linkData, error: linkErr } = await supabase.auth.admin.generateLink({
@@ -2511,40 +2514,43 @@ async function forgotPassword(req, res) {
       } catch (err) {
         emailError = err.message || 'Could not send password reset email.';
         console.error(`[AUTH] SMTP/Resend password reset failed for ${normalizedEmail}:`, emailError);
-        if (isLocalhost) {
-          localResetUrl = resetUrl;
-          console.log(`[AUTH] Local password recovery fallback link for ${normalizedEmail}: ${localResetUrl}`);
-        }
+        fallbackResetUrl = resetUrl;
       }
     }
   } else {
-    const { error } = await authClient.auth.resetPasswordForEmail(recoveryEmail, {
-      redirectTo: safeRedirectTo
-    });
-    if (!error) {
-      emailSent = true;
-    } else {
-      emailError = error.message || 'Supabase built-in email rate limit exceeded.';
-      console.error(`[AUTH] Supabase resetPasswordForEmail failed for ${recoveryEmail}:`, emailError);
-    }
-    if (isLocalhost) {
-      localResetUrl = await generateRecoveryUrl();
-      if (localResetUrl) {
-        console.log(`[AUTH] Local password recovery link for ${normalizedEmail}: ${localResetUrl}`);
+    try {
+      const { error } = await Promise.race([
+        authClient.auth.resetPasswordForEmail(recoveryEmail, { redirectTo: safeRedirectTo }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Email delivery timed out.')), 6000))
+      ]);
+      if (!error) {
+        emailSent = true;
+      } else {
+        emailError = error.message || 'Direct email delivery is restricted.';
+        console.error(`[AUTH] Supabase resetPasswordForEmail failed for ${recoveryEmail}:`, emailError);
       }
+    } catch (err) {
+      emailError = err.message || 'Direct email delivery timed out.';
+      console.error(`[AUTH] Supabase resetPasswordForEmail error for ${recoveryEmail}:`, emailError);
+    }
+    if (!emailSent) {
+      fallbackResetUrl = await generateRecoveryUrl();
     }
   }
 
+  const fallbackMessage = fallbackResetUrl
+    ? `Direct inbox delivery could not complete (${emailError || 'outbound email restricted'}). Click Reset Password Now below to create your new password immediately.`
+    : null;
+
   return sendJson(res, 200, {
+    ok: true,
     sent: emailSent,
     email: normalizedEmail,
     emailError,
-    ...(localResetUrl ? { localResetUrl } : {}),
+    ...(fallbackResetUrl ? { fallbackResetUrl, localResetUrl: fallbackResetUrl, fallbackMessage } : {}),
     message: emailSent
       ? `If an account exists for ${normalizedEmail}, a password reset link has been sent. Please check your inbox or spam folder.`
-      : (localResetUrl
-        ? `Supabase's free built-in mailer could not deliver the email (${emailError || 'rate limit'}). Configure Gmail SMTP in J.O.I/.env for direct inbox delivery, or click Reset Password Now below.`
-        : `Could not send password reset email (${emailError || 'email provider not configured'}). Configure Gmail SMTP in J.O.I/.env to enable real email delivery.`)
+      : (fallbackMessage || `If an account exists for ${normalizedEmail}, a password reset link has been prepared. Please check your inbox or spam folder.`)
   });
 }
 

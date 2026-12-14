@@ -1154,9 +1154,10 @@
       });
       modal.submitting = false;
       modal.sentEmail = email;
-      modal.localResetUrl = res.localResetUrl || '';
+      modal.fallbackResetUrl = res.fallbackResetUrl || res.localResetUrl || '';
       modal.emailError = res.emailError || '';
       modal.confirmationMessage =
+        res.fallbackMessage ||
         res.message ||
         `If an account exists for ${email}, a password reset link has been sent. Please check your inbox or spam folder.`;
       render();
@@ -3811,7 +3812,7 @@
           <div class="auth-modal-divider"></div>
 
           ${m.confirmationMessage ? `
-            <div class="auth-status-banner ${m.emailError && !m.localResetUrl ? 'auth-status-error' : 'auth-status-success'}" role="status" style="margin-top:4px;">
+            <div class="auth-status-banner ${m.emailError && !m.fallbackResetUrl ? 'auth-status-error' : 'auth-status-success'}" role="status" style="margin-top:4px;">
               <span>${escapeHtml(m.confirmationMessage)}</span>
             </div>
             <p class="auth-reset-helper">
@@ -3823,8 +3824,8 @@
                   ${escapeHtml(getWebmailProviderInfo(m.sentEmail).label)} &rarr;
                 </a>
               ` : ''}
-              ${m.localResetUrl ? `
-                <a href="${escapeHtml(m.localResetUrl)}" class="auth-action-btn auth-action-btn-wide" style="text-decoration:none;display:inline-flex;align-items:center;justify-content:center;">
+              ${m.fallbackResetUrl ? `
+                <a href="${escapeHtml(m.fallbackResetUrl)}" class="auth-action-btn auth-action-btn-wide" style="text-decoration:none;display:inline-flex;align-items:center;justify-content:center;">
                   Reset Password Now
                 </a>
               ` : ''}
