@@ -1118,6 +1118,100 @@ function isActiveClassRosterLoad(load, student) {
   return true;
 }
 
+const INQUIRY_OFFICE_ACCESS = {
+  'Registrar / Subject Loading': ['ADMIN', 'REGISTRAR'],
+  'Admissions / Documents': ['ADMIN', 'REGISTRAR'],
+  'Finance / QR Payment': ['ADMIN', 'FINANCE'],
+  'Dean / Academic Advising': ['ADMIN', 'DEAN']
+};
+
+function parseStudentInquiryEntry(contact, contactTypeName) {
+  const details = String(contact?.memContactDetails || '').trim();
+  const isInquiryType = String(contactTypeName || '').trim() === 'Student Portal Inquiry & Support';
+  const replyMatch = /^\[Reply\s+#(\d+)\s*\|\s*([^\]]+)\]\s*([\s\S]*)$/i.exec(details);
+  if (replyMatch) {
+    return {
+      kind: 'reply',
+      parentContactId: Number(replyMatch[1]),
+      office: replyMatch[2].trim(),
+      message: replyMatch[3].trim()
+    };
+  }
+  const officeMatch = /^\[(Registrar \/ Subject Loading|Finance \/ QR Payment|Dean \/ Academic Advising|Admissions \/ Documents)\]\s*([\s\S]*)$/i.exec(details);
+  if (officeMatch) {
+    return {
+      kind: 'inquiry',
+      office: officeMatch[1].trim(),
+      message: officeMatch[2].trim()
+    };
+  }
+  if (isInquiryType && !contact?.lngEmployeeID) {
+    return {
+      kind: 'inquiry',
+      office: 'Registrar / Subject Loading',
+      message: details
+    };
+  }
+  return null;
+}
+
+function buildOfficeInquiries(contacts, contactTypes, studentById, employeeById, role, allowedStudentIds = null) {
+  const typeById = indexBy(contactTypes || [], 'lngContactTypeID');
+  const inquiriesById = new Map();
+  const repliesByParent = new Map();
+
+  for (const contact of (contacts || [])) {
+    const typeName = typeById.get(String(contact.lngContactTypeID))?.strContactType || '';
+    const parsed = parseStudentInquiryEntry(contact, typeName);
+    if (!parsed) continue;
+
+    if (parsed.kind === 'reply') {
+      const key = String(parsed.parentContactId);
+      if (!repliesByParent.has(key)) repliesByParent.set(key, []);
+      repliesByParent.get(key).push({
+        lngContactID: contact.lngContactID,
+        office: parsed.office,
+        message: parsed.message,
+        dteContactDate: contact.dteContactDate,
+        lngEmployeeID: contact.lngEmployeeID,
+        strEmpName: employeeById.get(String(contact.lngEmployeeID))?.strEmpName || 'University Staff'
+      });
+      continue;
+    }
+
+    const allowedRoles = INQUIRY_OFFICE_ACCESS[parsed.office] || ['ADMIN', 'REGISTRAR'];
+    if (!allowedRoles.includes(role)) continue;
+    if (allowedStudentIds && !allowedStudentIds.has(String(contact.lngStudentID))) continue;
+
+    const student = studentById.get(String(contact.lngStudentID)) || {};
+    inquiriesById.set(String(contact.lngContactID), {
+      lngContactID: contact.lngContactID,
+      lngStudentID: contact.lngStudentID,
+      strStudentNo: student.strStudentNo || `#${contact.lngStudentID}`,
+      strFirstName: student.strFirstName || '',
+      strLastName: student.strLastName || '',
+      strEmail: student['hypE-mailAddress'] || '',
+      office: parsed.office,
+      message: parsed.message,
+      dteContactDate: contact.dteContactDate,
+      replies: []
+    });
+  }
+
+  for (const [id, inquiry] of inquiriesById.entries()) {
+    const replies = (repliesByParent.get(id) || []).sort(
+      (a, b) => Number(a.lngContactID) - Number(b.lngContactID)
+    );
+    inquiry.replies = replies;
+    inquiry.status = replies.length > 0 ? 'Replied' : 'Open';
+  }
+
+  return [...inquiriesById.values()].sort((a, b) => {
+    const openDiff = Number(a.status !== 'Open') - Number(b.status !== 'Open');
+    return openDiff !== 0 ? openDiff : Number(b.lngContactID) - Number(a.lngContactID);
+  });
+}
+
 async function getStaffOverview(employee) {
   const role = employee.strAccess;
   if (!VALID_STAFF_ROLES.includes(role)) {
@@ -1133,6 +1227,7 @@ async function getStaffOverview(employee) {
     payments: [],
     promissoryNotes: [],
     contacts: [],
+    inquiries: [],
     employees: [],
     colleges: [],
     college: null,
@@ -1147,23 +1242,27 @@ async function getStaffOverview(employee) {
   };
 
   if (role === 'FINANCE') {
-    const [studentRows, payments, notes, employeeRows] = await Promise.all([
+    const [studentRows, payments, notes, employeeRows, contactRows, contactTypes] = await Promise.all([
       query(
         supabase.from('tblStudentInformation')
-          .select('lngStudentID,strStudentNo,strFirstName,strLastName,strEnrollmentStatus,strLifecycleStatus,curOutstandingBalance,curMiscFee,ysnHasINC')
+          .select('lngStudentID,strStudentNo,strFirstName,strLastName,"hypE-mailAddress",strEnrollmentStatus,strLifecycleStatus,curOutstandingBalance,curMiscFee,ysnHasINC')
           .order('lngStudentID', { ascending: true })
       ),
       rows('tblPayments', 'lngPaymentID'),
       rows('tblPromissoryNotes', 'lngNoteID'),
-      query(supabase.from('tblEmployees').select('lngEmpID,strEmpName').order('lngEmpID', { ascending: true }))
+      query(supabase.from('tblEmployees').select('lngEmpID,strEmpName').order('lngEmpID', { ascending: true })),
+      rows('tblContacts', 'lngContactID'),
+      rows('tblContactType', 'lngContactTypeID')
     ]);
     const studentById = indexBy(studentRows, 'lngStudentID');
     const employeeById = indexBy(employeeRows, 'lngEmpID');
     const paymentRows = await withPaymentReceiptUrls(payments);
+    const inquiries = buildOfficeInquiries(contactRows, contactTypes, studentById, employeeById, 'FINANCE');
 
     return {
       ...emptyOverview,
       students: studentRows,
+      inquiries,
       payments: paymentRows.map((payment) => {
         const student = studentById.get(String(payment.lngStudentID)) || {};
         return {
@@ -1339,12 +1438,45 @@ async function getStaffOverview(employee) {
         lngCollegeID: emp.lngCollegeID
       }));
     const studentById = indexBy(students, 'lngStudentID');
+    const [deanContacts, deanContactTypes, allDeanCourseLinks] = await Promise.all([
+      rows('tblContacts', 'lngContactID'),
+      rows('tblContactType', 'lngContactTypeID'),
+      courseIds.length
+        ? query(supabase.from('tblLINKStudent_Course').select('lngStudentID,lngCourseID').in('lngCourseID', courseIds))
+        : Promise.resolve([])
+    ]);
+    const collegeStudentIds = new Set([
+      ...students.map((s) => String(s.lngStudentID)),
+      ...(allDeanCourseLinks || []).map((l) => String(l.lngStudentID))
+    ]);
+    const missingCollegeStudentIds = [...collegeStudentIds]
+      .filter((id) => !studentById.has(id))
+      .map((id) => Number(id));
+    if (missingCollegeStudentIds.length) {
+      const extraStudents = await query(
+        supabase.from('tblStudentInformation')
+          .select('lngStudentID,strStudentNo,strFirstName,strLastName,"hypE-mailAddress"')
+          .in('lngStudentID', missingCollegeStudentIds)
+      );
+      for (const s of (extraStudents || [])) {
+        studentById.set(String(s.lngStudentID), s);
+      }
+    }
+    const deanInquiries = buildOfficeInquiries(
+      deanContacts,
+      deanContactTypes,
+      studentById,
+      employeeById,
+      'DEAN',
+      collegeStudentIds.size ? collegeStudentIds : null
+    );
     return {
       ...emptyOverview,
       college,
       colleges: [college],
       gradeWindow,
       students,
+      inquiries: deanInquiries,
       courses,
       sections: enrichedSections,
       facultyList,
@@ -1503,6 +1635,7 @@ async function getStaffOverview(employee) {
         strEmpName: employeeById.get(String(contact.lngEmployeeID))?.strEmpName || null
       };
     }).sort((a, b) => Number(b.lngContactID) - Number(a.lngContactID)),
+    inquiries: buildOfficeInquiries(contacts, contactTypes, studentById, employeeById, role),
     contactTypes,
     studentCourseLinks
   };
@@ -4101,6 +4234,44 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 201, {
         message: 'Your inquiry has been logged and routed to the appropriate office.',
         bundle: await getStudentFullBundle(studentId)
+      });
+    }
+
+    if (pathname === '/api/staff/reply-inquiry' && req.method === 'POST') {
+      const employee = await requireRole(req, ['ADMIN', 'REGISTRAR', 'FINANCE', 'DEAN']);
+      const { contactId, reply } = await parseBody(req);
+      const trimmedReply = String(reply || '').trim();
+      if (!contactId || !trimmedReply) {
+        throw new HttpError(400, 'Please enter a reply message.');
+      }
+      const parentContact = await one('tblContacts', 'lngContactID', Number(contactId));
+      if (!parentContact) throw new HttpError(404, 'Student inquiry not found.');
+      const contactTypes = await rows('tblContactType', 'lngContactTypeID');
+      const typeName = contactTypes.find((t) => Number(t.lngContactTypeID) === Number(parentContact.lngContactTypeID))?.strContactType || '';
+      const parsed = parseStudentInquiryEntry(parentContact, typeName);
+      if (!parsed || parsed.kind !== 'inquiry') {
+        throw new HttpError(400, 'The selected record is not a student inquiry.');
+      }
+      const allowedRoles = INQUIRY_OFFICE_ACCESS[parsed.office] || ['ADMIN', 'REGISTRAR'];
+      if (!allowedRoles.includes(employee.strAccess)) {
+        throw new HttpError(403, `Your office (${employee.strAccess}) cannot reply to inquiries routed to ${parsed.office}.`);
+      }
+      await addContact(
+        Number(parentContact.lngStudentID),
+        'Student Portal Inquiry & Support',
+        `[Reply #${parentContact.lngContactID} | ${parsed.office}] ${trimmedReply}`,
+        employee.lngEmpID
+      );
+      await insertOne('tblAuditLog', {
+        lngActorEmpID: employee.lngEmpID,
+        strActorName: employee.strEmpName || employee.strAccess,
+        strAction: `Replied to student inquiry #${parentContact.lngContactID} (${parsed.office})`,
+        strAffectedTable: 'tblContacts',
+        strAffectedRecord: String(parentContact.lngContactID),
+        jsonNew: { studentId: parentContact.lngStudentID, office: parsed.office, reply: trimmedReply }
+      });
+      return sendJson(res, 201, {
+        message: `Reply sent to student for inquiry #${parentContact.lngContactID}.`
       });
     }
 

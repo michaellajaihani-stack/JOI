@@ -78,23 +78,27 @@
       { id: 'registrar-sections', label: 'Registrar: Courses & Sections' },
       { id: 'registrar-placement', label: 'Registrar: Placement & Master Lists' },
       { id: 'finance-payments', label: 'Finance: Payments & Balances' },
-      { id: 'faculty-grades', label: 'Faculty: Classes & Grades' }
+      { id: 'faculty-grades', label: 'Faculty: Classes & Grades' },
+      { id: 'office-inquiries', label: 'Student Inquiries' }
     ],
     REGISTRAR: [
       ...REGISTRAR_LIFECYCLE_TABS,
       { id: 'registrar-sections', label: 'Courses, Blocks & Sections' },
       { id: 'registrar-placement', label: 'Student Placement & Master Lists' },
-      { id: 'registrar-colleges', label: 'Colleges & Staff' }
+      { id: 'registrar-colleges', label: 'Colleges & Staff' },
+      { id: 'office-inquiries', label: 'Student Inquiries' }
     ],
     FINANCE: [
-      { id: 'finance-payments', label: 'Balances & Payments' }
+      { id: 'finance-payments', label: 'Balances & Payments' },
+      { id: 'office-inquiries', label: 'Student Inquiries' }
     ],
     DEAN: [
       { id: 'dean-faculty', label: 'Faculty' },
       { id: 'dean-workloads', label: 'Workloads' },
       { id: 'dean-class-list', label: 'Master Class List' },
       { id: 'dean-grade-approvals', label: 'Grades Approval' },
-      { id: 'dean-grade-window', label: 'Grade Submission Window' }
+      { id: 'dean-grade-window', label: 'Grade Submission Window' },
+      { id: 'office-inquiries', label: 'Student Inquiries' }
     ],
     FACULTY: [
       { id: 'faculty-classes', label: 'My College & Classes' },
@@ -155,6 +159,11 @@
     publicCourses: [],
     studentTab: 'overview', // 'overview' | 'grades' | 'courses' | 'payments' | 'documents' | 'profile' | 'contacts'
     studentPaymentStatusFilter: 'ALL',
+    officeInquiriesFilter: {
+      office: 'ALL',
+      status: 'ALL',
+      search: ''
+    },
     studentDocCategoryFilter: 'ALL',
     studentGradesTermFilter: 'ALL',
     lastStudentInquiryNotice: null,
@@ -6353,6 +6362,78 @@
             </div>
           </div>
         </div>
+
+        ${(() => {
+          const allContacts = b.contacts || [];
+          const inquiryList = [];
+          const repliesByParent = new Map();
+          for (const c of allContacts) {
+            const details = String(c.memContactDetails || '').trim();
+            const replyMatch = /^\[Reply\s+#(\d+)\s*\|\s*([^\]]+)\]\s*([\s\S]*)$/i.exec(details);
+            if (replyMatch) {
+              const pid = String(replyMatch[1]);
+              if (!repliesByParent.has(pid)) repliesByParent.set(pid, []);
+              repliesByParent.get(pid).push({
+                office: replyMatch[2].trim(),
+                message: replyMatch[3].trim(),
+                date: c.dteContactDate,
+                staff: c.strEmpName || 'University Staff'
+              });
+              continue;
+            }
+            const officeMatch = /^\[(Registrar \/ Subject Loading|Finance \/ QR Payment|Dean \/ Academic Advising|Admissions \/ Documents)\]\s*([\s\S]*)$/i.exec(details);
+            if (officeMatch) {
+              inquiryList.push({
+                id: c.lngContactID,
+                office: officeMatch[1].trim(),
+                message: officeMatch[2].trim(),
+                date: c.dteContactDate
+              });
+            }
+          }
+          inquiryList.sort((a, bItem) => Number(bItem.id) - Number(a.id));
+          return `
+            <div class="panel-card" style="margin-top:18px;">
+              <div class="panel-header">
+                <h3>My Inquiry History &amp; Office Replies</h3>
+                <span class="badge badge-navy">${inquiryList.length} Inquiry${inquiryList.length === 1 ? '' : 'ies'}</span>
+              </div>
+              <div class="panel-body">
+                ${inquiryList.length === 0
+                  ? '<p style="color:#64748b;margin:0;">You have not submitted any inquiries yet. Use the form above to message a university office.</p>'
+                  : inquiryList.map((inq) => {
+                      const replies = (repliesByParent.get(String(inq.id)) || []).slice().reverse();
+                      const statusCls = replies.length > 0 ? 'badge-success' : 'badge-warning';
+                      const statusText = replies.length > 0 ? 'Replied' : 'Open / Awaiting Reply';
+                      return `
+                        <div style="border:1px solid #cbd5e1;border-left:4px solid ${replies.length ? '#157347' : '#C9A227'};border-radius:8px;padding:12px 14px;margin-bottom:12px;background:#f8fafc;">
+                          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                            <div>
+                              <span class="badge badge-info">${escapeHtml(inq.office)}</span>
+                              <small style="color:#64748b;margin-left:8px;">#${inq.id} &bull; ${escapeHtml(formatSubmittedDate(inq.date))}</small>
+                            </div>
+                            <span class="badge ${statusCls}">${statusText}</span>
+                          </div>
+                          <div style="font-size:13.5px;color:#0f172a;white-space:pre-wrap;">${escapeHtml(inq.message)}</div>
+                          ${replies.length > 0 ? `
+                            <div style="margin-top:10px;padding-top:10px;border-top:1px dashed #cbd5e1;display:flex;flex-direction:column;gap:8px;">
+                              ${replies.map((r) => `
+                                <div style="background:#ffffff;border:1px solid #d1fae5;border-radius:6px;padding:8px 10px;">
+                                  <div style="font-size:11.5px;font-weight:700;color:#157347;margin-bottom:3px;">
+                                    ${escapeHtml(r.office)} Reply &mdash; ${escapeHtml(r.staff)} &bull; ${escapeHtml(formatSubmittedDate(r.date))}
+                                  </div>
+                                  <div style="font-size:13px;color:#1e293b;white-space:pre-wrap;">${escapeHtml(r.message)}</div>
+                                </div>
+                              `).join('')}
+                            </div>
+                          ` : ''}
+                        </div>
+                      `;
+                    }).join('')}
+              </div>
+            </div>
+          `;
+        })()}
       `;
     }
 
@@ -7918,6 +7999,111 @@
           </div>
         </div>
       `;
+    } else if (state.staffTab === 'office-inquiries') {
+      const allInquiries = ov.inquiries || [];
+      const flt = state.officeInquiriesFilter || { office: 'ALL', status: 'ALL', search: '' };
+      const q = String(flt.search || '').trim().toLowerCase();
+      const filteredInquiries = allInquiries.filter((inq) => {
+        if (flt.office !== 'ALL' && inq.office !== flt.office) return false;
+        if (flt.status !== 'ALL' && inq.status !== flt.status) return false;
+        if (q) {
+          const hay = `${inq.strStudentNo} ${inq.strFirstName} ${inq.strLastName} ${inq.office} ${inq.message}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+      const openCount = allInquiries.filter((i) => i.status === 'Open').length;
+      const repliedCount = allInquiries.filter((i) => i.status === 'Replied').length;
+      const officeOptions = [...new Set(allInquiries.map((i) => i.office))];
+
+      content = `
+        <div class="kpi-grid" style="margin-bottom:16px;">
+          <div class="kpi-card">
+            <div class="kpi-label">Total Student Inquiries</div>
+            <div class="kpi-value">${allInquiries.length}</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Open / Awaiting Reply</div>
+            <div class="kpi-value" style="color:var(--joi-warning);">${openCount}</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Replied</div>
+            <div class="kpi-value" style="color:var(--joi-success);">${repliedCount}</div>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <div class="panel-header">
+            <div>
+              <h3>Centralized Student Inquiries Inbox</h3>
+              <p style="margin:2px 0 0;font-size:12.5px;color:#64748b;">
+                Showing inquiries routed to your office (${escapeHtml(u.role)}). Reply directly to notify the student in their portal.
+              </p>
+            </div>
+            <span class="badge badge-navy">${filteredInquiries.length} Shown</span>
+          </div>
+          <div class="panel-body">
+            <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;align-items:center;">
+              <input type="search" placeholder="Search student name, ID, or message..." value="${escapeHtml(flt.search || '')}"
+                oninput="window.JOIApp.setOfficeInquiriesFilter('search', this.value)"
+                style="flex:1;min-width:220px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:6px;" />
+              ${officeOptions.length > 1 ? `
+                <select onchange="window.JOIApp.setOfficeInquiriesFilter('office', this.value)" style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:6px;">
+                  <option value="ALL" ${flt.office === 'ALL' ? 'selected' : ''}>All Offices</option>
+                  ${officeOptions.map((off) => `<option value="${escapeHtml(off)}" ${flt.office === off ? 'selected' : ''}>${escapeHtml(off)}</option>`).join('')}
+                </select>
+              ` : ''}
+              <select onchange="window.JOIApp.setOfficeInquiriesFilter('status', this.value)" style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:6px;">
+                <option value="ALL" ${flt.status === 'ALL' ? 'selected' : ''}>All Statuses</option>
+                <option value="Open" ${flt.status === 'Open' ? 'selected' : ''}>Open (${openCount})</option>
+                <option value="Replied" ${flt.status === 'Replied' ? 'selected' : ''}>Replied (${repliedCount})</option>
+              </select>
+            </div>
+
+            ${filteredInquiries.length === 0 ? `
+              <div style="text-align:center;color:#64748b;padding:28px 16px;background:#f8fafc;border-radius:8px;border:1px dashed #cbd5e1;">
+                No student inquiries match the current filter.
+              </div>
+            ` : filteredInquiries.map((inq) => `
+              <div style="border:1px solid #cbd5e1;border-left:4px solid ${inq.status === 'Replied' ? '#157347' : '#C9A227'};border-radius:10px;padding:14px 16px;margin-bottom:14px;background:#ffffff;">
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+                  <div>
+                    <strong style="font-size:14.5px;color:var(--joi-navy-dark);">${escapeHtml(inq.strFirstName)} ${escapeHtml(inq.strLastName)}</strong>
+                    <code style="margin-left:6px;">${escapeHtml(inq.strStudentNo)}</code>
+                    ${inq.strEmail ? `<span style="color:#64748b;font-size:12px;margin-left:8px;">${escapeHtml(inq.strEmail)}</span>` : ''}
+                  </div>
+                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <span class="badge badge-info">${escapeHtml(inq.office)}</span>
+                    <span class="badge ${inq.status === 'Replied' ? 'badge-success' : 'badge-warning'}">${escapeHtml(inq.status)}</span>
+                    <small style="color:#64748b;">#${inq.lngContactID} &bull; ${escapeHtml(formatSubmittedDate(inq.dteContactDate))}</small>
+                  </div>
+                </div>
+
+                <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;font-size:13.5px;color:#0f172a;white-space:pre-wrap;">${escapeHtml(inq.message)}</div>
+
+                ${(inq.replies || []).length > 0 ? `
+                  <div style="margin-top:10px;display:flex;flex-direction:column;gap:6px;">
+                    ${inq.replies.map((r) => `
+                      <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:6px;padding:8px 10px;">
+                        <div style="font-size:11.5px;font-weight:700;color:#157347;margin-bottom:2px;">
+                          Reply by ${escapeHtml(r.strEmpName)} &bull; ${escapeHtml(formatSubmittedDate(r.dteContactDate))}
+                        </div>
+                        <div style="font-size:13px;color:#1e293b;white-space:pre-wrap;">${escapeHtml(r.message)}</div>
+                      </div>
+                    `).join('')}
+                  </div>
+                ` : ''}
+
+                <div style="margin-top:10px;display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;">
+                  <textarea id="staff-inq-reply-${inq.lngContactID}" rows="2" placeholder="Write your official office response to this student..."
+                    style="flex:1;min-width:240px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:6px;font-family:inherit;font-size:13px;"></textarea>
+                  <button type="button" class="btn btn-primary btn-sm" onclick="window.JOIApp.staffReplyInquiry(${inq.lngContactID})">Send Reply</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
     } else if (state.staffTab === 'admin-database') {
       const tableMap = {
         tblEmployees: ov.employees,
@@ -8691,6 +8877,31 @@
       try {
         const res = await apiFetch('/api/admin/backup', { method: 'POST' });
         showToast(res.message || 'Database backup snapshot created.', 'success');
+        await refreshStaffPortal();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    },
+    setOfficeInquiriesFilter(key, value) {
+      if (!state.officeInquiriesFilter) {
+        state.officeInquiriesFilter = { office: 'ALL', status: 'ALL', search: '' };
+      }
+      state.officeInquiriesFilter[key] = value;
+      render();
+    },
+    async staffReplyInquiry(contactId) {
+      const textarea = document.getElementById(`staff-inq-reply-${contactId}`);
+      const reply = String(textarea?.value || '').trim();
+      if (!reply) {
+        showToast('Please enter a reply message first.', 'error');
+        return;
+      }
+      try {
+        const res = await apiFetch('/api/staff/reply-inquiry', {
+          method: 'POST',
+          body: JSON.stringify({ contactId: Number(contactId), reply })
+        });
+        showToast(res.message || 'Reply sent to student.', 'success');
         await refreshStaffPortal();
       } catch (err) {
         showToast(err.message, 'error');
