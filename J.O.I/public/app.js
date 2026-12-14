@@ -473,6 +473,34 @@
     }, 4200);
   }
 
+  const OFFICIAL_PASSING_GRADES = new Set(['1.00', '1.0', '1.25', '1.50', '1.5', '1.75', '2.00', '2.0', '2.25', '2.50', '2.5', '2.75', '3.00', '3.0']);
+  const OFFICIAL_DROPPED_CODES = new Set(['DRP', 'DROPPED', 'OW', 'UW', 'WITHDRAWN']);
+
+  function getOfficialGradeRemark(rawGrade, rawStatus = '') {
+    const statusUpper = String(rawStatus || '').trim().toUpperCase();
+    const gradeUpper = String(rawGrade || '').trim().toUpperCase();
+    if (statusUpper === 'DROPPED' || statusUpper === 'WITHDRAWN' || OFFICIAL_DROPPED_CODES.has(gradeUpper)) {
+      return { label: 'Dropped', cls: 'badge-remark-dropped' };
+    }
+    if (gradeUpper === 'INC') {
+      return { label: 'INC', cls: 'badge-remark-inc' };
+    }
+    if (gradeUpper === '5.00' || gradeUpper === '5.0' || gradeUpper === '5') {
+      return { label: 'Failed', cls: 'badge-remark-failed' };
+    }
+    if (OFFICIAL_PASSING_GRADES.has(gradeUpper)) {
+      return { label: 'Passed', cls: 'badge-remark-passed' };
+    }
+    const num = Number(gradeUpper);
+    if (gradeUpper && Number.isFinite(num) && num >= 1.0 && num <= 3.0) {
+      return { label: 'Passed', cls: 'badge-remark-passed' };
+    }
+    if (gradeUpper && Number.isFinite(num) && num > 3.0 && num <= 5.0) {
+      return { label: 'Failed', cls: 'badge-remark-failed' };
+    }
+    return { label: 'In Progress', cls: 'badge-slate' };
+  }
+
   function escapeHtml(str) {
     return String(str ?? '')
       .replace(/&/g, '&amp;')
@@ -1974,14 +2002,19 @@
     const totalStudents = numberedMale.length + numberedFemale.length + numberedUnspecified.length;
 
     const gradeOptions = [
-      { value: '1.00', label: '1.00 Excellent' },
-      { value: '1.25', label: '1.25 Superior' },
-      { value: '1.50', label: '1.50 Very Good' },
-      { value: '1.75', label: '1.75 Good' },
-      { value: '2.00', label: '2.00 Satisfactory' },
+      { value: '1.00', label: '1.00 Passed' },
+      { value: '1.25', label: '1.25 Passed' },
+      { value: '1.50', label: '1.50 Passed' },
+      { value: '1.75', label: '1.75 Passed' },
+      { value: '2.00', label: '2.00 Passed' },
+      { value: '2.25', label: '2.25 Passed' },
+      { value: '2.50', label: '2.50 Passed' },
+      { value: '2.75', label: '2.75 Passed' },
       { value: '3.00', label: '3.00 Passed' },
       { value: '5.00', label: '5.00 Failed' },
-      { value: 'INC', label: 'INC Incomplete' }
+      { value: 'INC', label: 'INC' },
+      { value: 'OW', label: 'OW (Dropped)' },
+      { value: 'UW', label: 'UW (Dropped)' }
     ];
 
     const workflowBadgeClass = (gradeState) => {
@@ -2006,7 +2039,11 @@
             <td class="mcl-col-num">${l.rowNumber}</td>
             <td class="mcl-col-sno"><code>${escapeHtml(l.strStudentNo || '—')}</code></td>
             <td class="mcl-col-name">${escapeHtml(l.formattedName)}</td>
-            <td class="fg-col-grade">${currentGradeVal === '5.00' ? '<span class="badge badge-danger">5.00 Failed</span>' : escapeHtml(l.strGrade || 'In Progress')}</td>
+            <td class="fg-col-grade">${(() => {
+              const rmk = getOfficialGradeRemark(currentGradeVal, l.strStatus);
+              if (!currentGradeVal || currentGradeVal === 'In Progress') return '<span class="badge badge-slate">In Progress</span>';
+              return `<strong>${escapeHtml(currentGradeVal)}</strong> <span class="badge ${rmk.cls}" style="margin-left:4px;">${escapeHtml(rmk.label)}</span>`;
+            })()}</td>
             <td class="fg-col-status">
               <span class="badge ${workflowBadgeClass(l.strGradeState)}">${escapeHtml(workflowText)}</span>
             </td>
@@ -2880,11 +2917,11 @@
       return '<span class="badge badge-warning">Submitted</span>';
     };
 
-    const gradeCellHtml = (grade) => {
+    const gradeCellHtml = (grade, loadStatus = '') => {
       const g = String(grade || '').trim();
-      if (g === '5.00') return '<span class="badge badge-danger">5.00 Failed</span>';
-      if (g.toUpperCase() === 'INC') return '<span class="badge badge-warning">INC</span>';
-      return `<strong>${escapeHtml(g || '—')}</strong>`;
+      const rmk = getOfficialGradeRemark(g, loadStatus);
+      if (!g || g === 'In Progress') return '<span class="badge badge-slate">In Progress</span>';
+      return `<strong>${escapeHtml(g)}</strong> <span class="badge ${rmk.cls}" style="margin-left:4px;">${escapeHtml(rmk.label)}</span>`;
     };
 
     let rowCounter = 1;
@@ -2900,7 +2937,7 @@
             <strong>${escapeHtml(l.strSubjectCode)}</strong>
             <span class="badge badge-navy" style="margin-left:4px;">${escapeHtml(l.strSectionName)}</span>
           </td>
-          <td class="dg-col-grade">${gradeCellHtml(l.strGrade)}</td>
+          <td class="dg-col-grade">${gradeCellHtml(l.strGrade, l.strStatus)}</td>
           <td class="dg-col-status">${statusBadgeHtml(l)}</td>
           <td class="dg-col-action">
             <div class="fg-action-group">
@@ -5273,12 +5310,17 @@
           <div class="panel-header">
             <h3>Official Class Schedule, Room &amp; Professor Assignment</h3>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              ${activeStudent
-                ? `<button class="btn btn-outline btn-sm" onclick="window.JOIApp.printRegistrationForm(${stu.lngStudentID}, 'pre-registration')">Print Pre-Registration Form</button>`
-                : ''}
-              ${stu.strLifecycleStatus === 'Officially Enrolled'
-                ? `<button class="btn btn-primary btn-sm" onclick="window.JOIApp.printRegistrationForm(${stu.lngStudentID}, 'official-registration')">View Official Registration Form</button>`
-                : ''}
+              ${(() => {
+                const isOfficiallyEnrolled = stu.strLifecycleStatus === 'Officially Enrolled';
+                const canPreRegister = activeStudent && !isOfficiallyEnrolled;
+                const preRegBtn = canPreRegister
+                  ? `<button type="button" class="btn btn-primary btn-sm" onclick="window.JOIApp.printRegistrationForm(${stu.lngStudentID}, 'pre-registration')">Pre-Registration Form</button>`
+                  : `<button type="button" class="btn btn-outline btn-sm btn-locked" disabled title="${isOfficiallyEnrolled ? 'Locked — You are already Officially Enrolled.' : 'Pre-Registration is not available for your current status.'}">Pre-Registration Form (Locked)</button>`;
+                const officialRegBtn = isOfficiallyEnrolled
+                  ? `<button type="button" class="btn btn-primary btn-sm" onclick="window.JOIApp.printRegistrationForm(${stu.lngStudentID}, 'official-registration')">View Official Registration Form</button>`
+                  : `<button type="button" class="btn btn-outline btn-sm btn-locked" disabled title="Locked — Unlocks once you are Officially Enrolled.">Registration Form (Locked)</button>`;
+                return `${preRegBtn}${officialRegBtn}`;
+              })()}
             </div>
           </div>
           <div class="panel-body">
@@ -5349,39 +5391,37 @@
       `;
     } else if (state.studentTab === 'grades') {
       const approvedStates = new Set(['dean approved', 'approved', 'registrar validated', 'published']);
-      const gradeRemarksMap = {
-        '1.00': { label: 'Excellent', cls: 'badge-success' },
-        '1.25': { label: 'Superior', cls: 'badge-success' },
-        '1.50': { label: 'Very Good', cls: 'badge-success' },
-        '1.75': { label: 'Good', cls: 'badge-success' },
-        '2.00': { label: 'Satisfactory', cls: 'badge-success' },
-        '2.25': { label: 'Satisfactory', cls: 'badge-success' },
-        '2.50': { label: 'Fair', cls: 'badge-navy' },
-        '2.75': { label: 'Fair', cls: 'badge-navy' },
-        '3.00': { label: 'Passed', cls: 'badge-navy' },
-        '5.00': { label: 'Failed', cls: 'badge-danger' },
-        INC: { label: 'Incomplete', cls: 'badge-warning' }
-      };
-
       const resolveOfficialGrade = (s) => {
         const gState = String(s.strGradeState || '').trim().toLowerCase();
         const rawGrade = String(s.strGrade || '').trim();
+        const rawStatus = String(s.strStatus || '').trim();
         const isApproved = approvedStates.has(gState);
         const upper = rawGrade.toUpperCase();
-        if (isApproved && Object.hasOwn(gradeRemarksMap, upper)) {
+        const statusUpper = rawStatus.toUpperCase();
+
+        if (statusUpper === 'DROPPED' || statusUpper === 'WITHDRAWN' || OFFICIAL_DROPPED_CODES.has(upper)) {
+          return {
+            published: true,
+            displayGrade: OFFICIAL_DROPPED_CODES.has(upper) ? upper : 'DRP',
+            numericGrade: null,
+            remark: getOfficialGradeRemark(upper, rawStatus)
+          };
+        }
+
+        if (isApproved && (upper === 'INC' || upper === '5.00' || OFFICIAL_PASSING_GRADES.has(upper))) {
           const numVal = upper === 'INC' ? null : Number(upper);
           return {
             published: true,
-            displayGrade: upper,
+            displayGrade: Number.isFinite(numVal) ? numVal.toFixed(2) : upper,
             numericGrade: Number.isFinite(numVal) ? numVal : null,
-            remark: gradeRemarksMap[upper]
+            remark: getOfficialGradeRemark(upper, rawStatus)
           };
         }
         return {
           published: false,
           displayGrade: 'In Progress',
           numericGrade: null,
-          remark: { label: 'Pending Approval', cls: 'badge-slate' }
+          remark: { label: 'In Progress', cls: 'badge-slate' }
         };
       };
 
@@ -6793,17 +6833,20 @@
                   <tr class="mcl-gender-row">
                     <td colspan="7">${escapeHtml(term.toUpperCase())} (${list.length} ${list.length === 1 ? 'subject' : 'subjects'} &bull; ${units} units &bull; Term GWA: ${gwa})</td>
                   </tr>
-                  ${list.map((load, idx) => `
+                  ${list.map((load, idx) => {
+                    const rmk = getOfficialGradeRemark(load.strGrade, load.strStatus);
+                    return `
                     <tr>
                       <td>${idx + 1}</td>
                       <td><strong>${escapeHtml(load.strSubjectCode || '—')}</strong></td>
                       <td>${escapeHtml(load.strSubjectTitle || '—')}</td>
                       <td>${escapeHtml(load.intUnits ?? '—')}</td>
                       <td><strong>${escapeHtml(load.strGrade || 'In Progress')}</strong></td>
-                      <td>${escapeHtml(load.strStatus || '—')}</td>
+                      <td><span class="badge ${rmk.cls}">${escapeHtml(rmk.label)}</span></td>
                       <td><span class="badge ${['Dean Approved', 'Registrar Validated', 'Published'].includes(load.strGradeState) ? 'badge-success' : 'badge-slate'}">${escapeHtml(load.strGradeState || 'Draft')}</span></td>
                     </tr>
-                  `).join('')}
+                  `;
+                  }).join('')}
                 `;
               }).join('');
               return `

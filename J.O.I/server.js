@@ -3708,6 +3708,13 @@ const server = http.createServer(async (req, res) => {
       ) {
         throw new HttpError(403, 'Pre-Registration Forms are not available for graduated, dropped, transferred, or inactive student accounts.');
       }
+      if (
+        principal.type === 'student' &&
+        formType === 'pre-registration' &&
+        student.strLifecycleStatus === 'Officially Enrolled'
+      ) {
+        throw new HttpError(403, 'Pre-Registration is locked once you are Officially Enrolled. Please use the Official Registration Form.');
+      }
       if (formType === 'official-registration' && student.strLifecycleStatus !== 'Officially Enrolled') {
         throw new HttpError(403, 'The Official Registration Form is available only after Registrar approval of enrollment.');
       }
@@ -5680,7 +5687,7 @@ const server = http.createServer(async (req, res) => {
       const { loadId, grade, action = 'draft', remarks = '' } = await parseBody(req);
       const normalizedGrade = String(grade || '').trim();
       if (!normalizedGrade) throw new HttpError(400, 'A grade is required.');
-      const ALLOWED_GRADES = new Set(['1.00', '1.25', '1.50', '1.75', '2.00', '3.00', '5.00', 'INC', 'In Progress']);
+      const ALLOWED_GRADES = new Set(['1.00', '1.25', '1.50', '1.75', '2.00', '2.25', '2.50', '2.75', '3.00', '5.00', 'INC', 'OW', 'UW', 'DRP', 'In Progress']);
       if (!ALLOWED_GRADES.has(normalizedGrade)) {
         throw new HttpError(400, `Invalid grade "${normalizedGrade}". Allowed grades: 1.00, 1.25, 1.50, 1.75, 2.00, 3.00, 5.00, INC.`);
       }
