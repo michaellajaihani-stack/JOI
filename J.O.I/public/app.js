@@ -6181,8 +6181,8 @@
         formatProfileDateTime(stu.dtmLastChanged)
       ].filter(Boolean).join(' • ');
 
-      const programLabel = bundle.course
-        ? `${bundle.course.strCourseCode || ''} — ${bundle.course.strCourseDescription || ''}`.replace(/^ — /, '')
+      const programLabel = b.course
+        ? `${b.course.strCourseCode || ''} — ${b.course.strCourseDescription || ''}`.replace(/^ — /, '')
         : 'Not assigned';
 
       tabContent = `
