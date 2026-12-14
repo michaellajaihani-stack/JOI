@@ -4,11 +4,12 @@
    ========================================================================= */
 
 :root {
-  --joi-navy-dark: #051938;
-  --joi-navy: #082046;
-  --joi-navy-mid: #143b6b;
-  --joi-blue-heading: #164880;
-  --joi-gold: #d4af37;
+  --joi-navy-dark: #0B1F3A;
+  --joi-navy: #102A4C;
+  --joi-navy-mid: #163A66;
+  --joi-blue-heading: #102A4C;
+  --joi-gold: #C9A227;
+  --joi-gold-bright: #D4AF37;
   --joi-gold-light: #f3d467;
   --joi-input-bg: #d2cfc8;
   --joi-card-bg: #ffffff;
@@ -19,6 +20,7 @@
   --joi-success: #157347;
   --joi-warning: #b4690e;
   --joi-danger: #b02a37;
+  --font-display: 'Cinzel Decorative', Georgia, 'Times New Roman', serif;
   --font-serif: Georgia, 'Times New Roman', Times, serif;
   --font-sans: 'Segoe UI', system-ui, -apple-system, sans-serif;
 }
@@ -47,8 +49,8 @@ body {
   z-index: 1000;
   width: 100%;
   height: 74px;
-  background: #041735;
-  border-bottom: 2px solid rgba(212, 175, 55, 0.35);
+  background: #0B1F3A;
+  border-bottom: 2px solid rgba(201, 162, 39, 0.45);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3827,7 +3829,7 @@ body {
 
 .stu-receipt-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   align-items: start;
 }
@@ -4467,4 +4469,263 @@ body {
     font-size: 10pt;
     color: #334155;
   }
+}
+
+/* =========================================================================
+   APPLICANT STATUS PORTAL — ONLINE QR PAYMENT CARD
+   ========================================================================= */
+.app-qr-payment-card {
+  margin-bottom: 18px;
+}
+
+.app-qr-instructions {
+  width: 100%;
+  text-align: left;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 12px;
+  color: #334155;
+  line-height: 1.45;
+}
+
+.app-qr-instructions strong {
+  display: block;
+  margin-bottom: 6px;
+  color: #0b1d45;
+  font-size: 12.5px;
+}
+
+.app-qr-instructions ol {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.app-qr-instructions li {
+  margin-bottom: 4px;
+}
+
+.app-qr-instructions li:last-child {
+  margin-bottom: 0;
+}
+
+.app-pay-program-sub {
+  font-size: 11.5px;
+  color: #64748b;
+  margin-top: 2px;
+}
+
+.app-pay-optional-note {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  color: #475569;
+  line-height: 1.45;
+}
+
+.app-pay-receipt-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.app-pay-receipt-grid .form-field {
+  margin-bottom: 0;
+}
+
+.app-pay-receipt-grid .form-field input,
+.app-pay-receipt-grid .form-field select {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.app-pay-history-wrap {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.app-pay-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.app-pay-action-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 820px) {
+  .app-pay-receipt-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* =========================================================================
+   INSTITUTIONAL BRANDING TYPOGRAPHY (Cinzel Decorative — Navy & Gold)
+   ========================================================================= */
+.wizard-header h2,
+.portal-brand-text h1,
+.landing-brand-title,
+.mcl-school-name {
+  font-family: var(--font-display);
+  letter-spacing: 0.03em;
+}
+
+.landing-brand-caption {
+  text-align: center;
+  margin: -6px 0 18px;
+  color: #ffffff;
+  text-shadow: 0 2px 10px rgba(11, 31, 58, 0.85);
+}
+
+.landing-brand-title {
+  font-size: clamp(20px, 2.8vw, 30px);
+  font-weight: 700;
+  color: #ffffff;
+  margin: 0;
+}
+
+.landing-brand-sub {
+  font-size: 12.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--joi-gold-bright);
+  font-weight: 700;
+  margin-top: 4px;
+}
+
+.landing-brand-address {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.9);
+  margin-top: 3px;
+}
+
+/* =========================================================================
+   APPLICANT INTAKE REVIEW & CONFIRM SUMMARY (NFR-006)
+   ========================================================================= */
+.review-summary-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.review-section-card {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-top: 3px solid var(--joi-navy);
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+.review-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.review-section-head h4 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--joi-navy-dark);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.review-kv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px 16px;
+}
+
+.review-kv-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.review-kv-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.review-kv-val {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #0f172a;
+  word-break: break-word;
+}
+
+/* =========================================================================
+   15-MINUTE IDLE SESSION TIMEOUT WARNING MODAL (NFR-007)
+   ========================================================================= */
+.idle-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(11, 31, 58, 0.72);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.idle-modal-card {
+  width: 100%;
+  max-width: 440px;
+  background: #ffffff;
+  border-radius: 14px;
+  border-top: 5px solid var(--joi-gold);
+  box-shadow: 0 24px 48px rgba(11, 31, 58, 0.4);
+  padding: 24px 26px;
+  text-align: center;
+}
+
+.idle-modal-card h3 {
+  font-family: var(--font-display);
+  color: var(--joi-navy-dark);
+  font-size: 19px;
+  margin: 0 0 10px;
+}
+
+.idle-modal-card p {
+  font-size: 14px;
+  color: #334155;
+  line-height: 1.5;
+  margin: 0 0 14px;
+}
+
+.idle-countdown-pill {
+  display: inline-block;
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: #fef3c7;
+  border: 1px solid var(--joi-gold);
+  color: #92400e;
+  font-size: 18px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 18px;
+}
+
+.idle-modal-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
 }

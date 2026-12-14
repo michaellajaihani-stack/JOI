@@ -143,6 +143,9 @@
     currentUser: null,
     studentBundle: null,
     studentPaymentSummaryRefreshInFlight: false,
+    applicantPaymentSummaryRefreshInFlight: false,
+    applicantPaymentBusy: false,
+    applicantReceiptPreviewUrl: null,
     applicantStatus: null,
     staffOverview: null,
     registrarPage: null,
@@ -507,6 +510,13 @@
     return 'badge-danger';
   }
 
+  function applicantPaymentStatusLabel(status) {
+    const s = String(status || '').trim().toLowerCase();
+    if (s.includes('paid') || s.includes('verified') || s.includes('approved')) return 'Verified / Paid';
+    if (s.includes('fail') || s.includes('reject')) return 'Failed';
+    return 'Pending Verification';
+  }
+
   function registrationFormDocument(data) {
     const student = data.student || {};
     const semester = String(student.strSemester || '');
@@ -585,6 +595,9 @@
       <head>
         <meta charset="UTF-8" />
         <title>${safe(title)}</title>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+        <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@400;700;900&display=swap" rel="stylesheet" />
         <style>
           @page { size: A4 portrait; margin: 6mm; }
           * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -592,13 +605,14 @@
           .page { position: relative; width: 198mm; margin: 0 auto; display: block; }
           .page-content { position: relative; z-index: 2; }
           .watermark { position: absolute; z-index: 0; top: 64mm; left: 50%; transform: translateX(-50%); width: 112mm; height: 112mm; opacity: 0.12; pointer-events: none; object-fit: contain; }
-          .brand { display: grid; grid-template-columns: 19mm 1fr 19mm; align-items: center; padding-bottom: 2px; }
+          .brand { display: grid; grid-template-columns: 19mm 1fr 19mm; align-items: center; padding-bottom: 2px; border-bottom: 1.5px solid #C9A227; }
           .brand img { width: 16mm; height: 16mm; object-fit: contain; }
           .brand img.star { justify-self: end; width: 15mm; height: 15mm; }
           .brand-center { text-align: center; }
-          .school-name { margin: 0; color: #061c3d; font: 700 16.5pt Georgia, "Times New Roman", serif; letter-spacing: 0.6px; }
+          .school-name { margin: 0; color: #0B1F3A; font: 700 15.5pt "Cinzel Decorative", Georgia, "Times New Roman", serif; letter-spacing: 0.6px; }
+          .school-estd { margin: 1px 0 1px; font: 700 6.2pt Georgia, serif; color: #C9A227; letter-spacing: 1.4px; text-transform: uppercase; }
           .school-address { margin: 1px 0 3px; font: 5.7pt Arial, sans-serif; color: #334155; letter-spacing: 0.4px; text-transform: uppercase; }
-          h1 { margin: 1px 0 0; color: #061c3d; font: 700 14.5pt Georgia, "Times New Roman", serif; letter-spacing: 0.6px; }
+          h1 { margin: 1px 0 0; color: #102A4C; font: 700 13.5pt "Cinzel Decorative", Georgia, "Times New Roman", serif; letter-spacing: 0.6px; }
           .form-subtitle { margin-top: 1px; color: #0f172a; font: 6.8pt Georgia, serif; letter-spacing: 0.5px; text-transform: uppercase; }
           .student-info { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 2px 14px; margin: 5px 0 4px; font: 7.2pt Georgia, serif; }
           .info-col { display: flex; flex-direction: column; gap: 2.5px; }
@@ -654,7 +668,8 @@
               <img src="${window.location.origin}/assets/crest.png" alt="Jewel of Intellect Academy crest" />
               <div class="brand-center">
                 <p class="school-name">JEWEL OF INTELLECT ACADEMY</p>
-                <p class="school-address">121 H.V. DELA COSTA STREET SALCEDO VILLAGE, BARANGAY BEL-AIR MAKATI CITY</p>
+                <p class="school-estd">ESTD 2006</p>
+                <p class="school-address">121 H.V. DELA COSTA STREET, SALCEDO VILLAGE, BARANGAY BEL-AIR, MAKATI CITY</p>
                 <h1>${safe(title)}</h1>
                 ${isOfficial ? '<div class="form-subtitle">OFFICIAL REGISTRATION FORM</div>' : ''}
               </div>
@@ -1485,6 +1500,73 @@
       console.error('Could not refresh the Student Portal payment summary:', error);
     } finally {
       state.studentPaymentSummaryRefreshInFlight = false;
+    }
+  }
+
+  async function refreshApplicantPaymentSummary() {
+    if (
+      state.view !== 'applicant-status'
+      || !state.applicantStatus
+      || state.applicantPaymentSummaryRefreshInFlight
+      || document.visibilityState !== 'visible'
+    ) return;
+
+    state.applicantPaymentSummaryRefreshInFlight = true;
+    try {
+      const summary = await apiFetch('/api/applicant/payment-summary');
+      if (state.view !== 'applicant-status' || !state.applicantStatus) return;
+
+      const prevPayments = Array.isArray(state.applicantStatus.payments) ? state.applicantStatus.payments : [];
+      const nextPayments = Array.isArray(summary.payments) ? summary.payments : [];
+      const prevSig = prevPayments.map((p) => `${p.lngPaymentID}:${p.strStatus}:${p.strRemarks || ''}`).join('|');
+      const nextSig = nextPayments.map((p) => `${p.lngPaymentID}:${p.strStatus}:${p.strRemarks || ''}`).join('|');
+
+      state.applicantStatus.assessment = {
+        ...(state.applicantStatus.assessment || {}),
+        baseAssessment: Number(summary.baseAssessment || summary.grossAssessment || 0),
+        grossAssessment: Number(summary.grossAssessment || 0),
+        verifiedPayments: Number(summary.verifiedPayments || 0),
+        balance: Number(summary.balance || 0)
+      };
+      if (state.applicantStatus.student) {
+        state.applicantStatus.student.curOutstandingBalance = Number(summary.balance || 0);
+      }
+      state.applicantStatus.payments = nextPayments;
+
+      const balance = Number(summary.balance || 0);
+      const verifiedPayments = Number(summary.verifiedPayments || 0);
+
+      document.querySelectorAll('[data-applicant-verified-payments]').forEach((el) => {
+        el.textContent = `- ${formatPHP(verifiedPayments)}`;
+      });
+      document.querySelectorAll('[data-applicant-remaining-balance]').forEach((el) => {
+        el.textContent = formatPHP(balance);
+        el.style.color = balance > 0 ? '#b45309' : '#157347';
+      });
+      document.querySelectorAll('[data-applicant-payment-balance]').forEach((el) => {
+        el.textContent = balance === 0 ? 'Fully Settled' : `Remaining Balance: ${formatPHP(balance)}`;
+        el.className = `badge ${balance === 0 ? 'badge-success' : 'badge-warning'}`;
+      });
+
+      const paymentById = new Map(nextPayments.map((p) => [String(p.lngPaymentID), p]));
+      for (const el of document.querySelectorAll('[data-applicant-payment-status-id]')) {
+        const payment = paymentById.get(el.dataset.applicantPaymentStatusId);
+        if (!payment) continue;
+        el.textContent = applicantPaymentStatusLabel(payment.strStatus);
+        el.className = `badge ${paymentStatusBadgeClass(payment.strStatus)}`;
+      }
+
+      if (prevSig !== nextSig) {
+        const activeEl = document.activeElement;
+        const editingPaymentForm = activeEl && activeEl.closest && activeEl.closest('#applicant-qr-payment-form');
+        if (!editingPaymentForm) {
+          render();
+        }
+      }
+    } catch (error) {
+      console.error('Could not refresh the Applicant Status Portal payment summary:', error);
+    } finally {
+      state.applicantPaymentSummaryRefreshInFlight = false;
     }
   }
 
@@ -3380,6 +3462,12 @@
             <img src="/assets/crest.png" alt="Jewel of Intellect Academy Est. 2006 Crest" class="landing-crest-img" />
           </div>
 
+          <div class="landing-brand-caption">
+            <h1 class="landing-brand-title">Jewel of Intellect Academy</h1>
+            <div class="landing-brand-sub">ESTD 2006 &bull; Online Enrollment Portal</div>
+            <div class="landing-brand-address">121 H.V. Dela Costa Street, Salcedo Village, Barangay Bel-Air, Makati City</div>
+          </div>
+
           <div class="landing-actions-row">
             <button type="button" class="landing-pill-btn" onclick="window.JOIApp.navigate('faculty-auth')">
               Faculty
@@ -3573,7 +3661,7 @@
             ${renderAuthNoticeBanner()}
 
             <div class="auth-field-group">
-              <label class="auth-field-label" for="staff-empcode-input">Faculty ID</label>
+              <label class="auth-field-label" for="staff-empcode-input">Faculty ID:</label>
               <div class="auth-inline-row">
                 <input
                   id="staff-empcode-input"
@@ -4217,34 +4305,128 @@
           </div>
         ` : ''}
 
-        <div class="form-grid" style="background:#f8fafc;padding:16px;border-radius:10px;border:1px solid #cbd5e1;">
-          <div>
-            <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;">Applicant Name &amp; Type</div>
-            <div style="font-size:14px;font-weight:700;margin-top:2px;">${escapeHtml(d.personal.title)} ${escapeHtml(d.personal.firstName)} ${escapeHtml(d.personal.middleName)} ${escapeHtml(d.personal.lastName)} (${escapeHtml(d.personal.applicantType)})</div>
-            <div style="font-size:12.5px;color:#475569;margin-top:2px;">Sex: <strong>${escapeHtml(d.personal.sex || 'Not specified')}</strong> &bull; DOB: ${escapeHtml(d.personal.dob || '—')}</div>
+        <div class="review-summary-stack" role="region" aria-label="Application Review Summary">
+          <div class="review-section-card">
+            <div class="review-section-head">
+              <h4>1. Selected Degree Program &amp; Classification</h4>
+              <button type="button" class="btn btn-outline btn-sm" onclick="window.JOIApp.setWizardStep(1)">Edit</button>
+            </div>
+            <div class="review-kv-grid">
+              <div class="review-kv-item">
+                <span class="review-kv-label">Applicant Classification</span>
+                <span class="review-kv-val">${escapeHtml(d.personal.applicantType || 'Not specified')}</span>
+              </div>
+              <div class="review-kv-item">
+                <span class="review-kv-label">Selected Degree Program</span>
+                <span class="review-kv-val">${escapeHtml(selectedCourse.strCourseCode)} &mdash; ${escapeHtml(selectedCourse.strCourseDescription)}</span>
+              </div>
+              <div class="review-kv-item">
+                <span class="review-kv-label">Portal Credentials</span>
+                <span class="review-kv-val" style="color:var(--joi-navy);">Auto-generated upon submission (editable after email verification)</span>
+              </div>
+            </div>
           </div>
-          <div>
-            <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;">Selected Degree Program</div>
-            <div style="font-size:14px;font-weight:700;margin-top:2px;">${escapeHtml(selectedCourse.strCourseCode)} — ${escapeHtml(selectedCourse.strCourseDescription)}</div>
+
+          <div class="review-section-card">
+            <div class="review-section-head">
+              <h4>2. Personal Details &amp; Contact Information</h4>
+              <button type="button" class="btn btn-outline btn-sm" onclick="window.JOIApp.setWizardStep(1)">Edit</button>
+            </div>
+            <div class="review-kv-grid">
+              <div class="review-kv-item">
+                <span class="review-kv-label">Full Legal Name</span>
+                <span class="review-kv-val">${escapeHtml([d.personal.title, d.personal.firstName, d.personal.middleName, d.personal.lastName].filter(Boolean).join(' ') || 'Not specified')}</span>
+              </div>
+              <div class="review-kv-item">
+                <span class="review-kv-label">Sex</span>
+                <span class="review-kv-val">${escapeHtml(d.personal.sex || 'Not specified')}</span>
+              </div>
+              <div class="review-kv-item">
+                <span class="review-kv-label">Date of Birth</span>
+                <span class="review-kv-val">${escapeHtml(d.personal.dob || 'Not specified')}</span>
+              </div>
+              <div class="review-kv-item">
+                <span class="review-kv-label">Email Address</span>
+                <span class="review-kv-val">${escapeHtml(d.personal.email || 'Not specified')}</span>
+              </div>
+              <div class="review-kv-item">
+                <span class="review-kv-label">Mobile Telephone</span>
+                <span class="review-kv-val">${escapeHtml(d.personal.telephone || 'Not specified')}</span>
+              </div>
+              <div class="review-kv-item">
+                <span class="review-kv-label">Alternate Telephone</span>
+                <span class="review-kv-val">${escapeHtml(d.personal.altTelephone || 'None provided')}</span>
+              </div>
+              <div class="review-kv-item" style="grid-column: 1 / -1;">
+                <span class="review-kv-label">Residential Address</span>
+                <span class="review-kv-val">${escapeHtml([d.personal.address1, d.personal.address2, d.personal.city, d.personal.postCode].filter(Boolean).join(', ') || 'Not specified')}</span>
+              </div>
+            </div>
           </div>
-          <div>
-            <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;">Contact &amp; Address</div>
-            <div style="font-size:13px;margin-top:2px;">${escapeHtml(d.personal.email || 'N/A')} &bull; ${escapeHtml(d.personal.telephone || 'N/A')}<br/>${escapeHtml(d.personal.address1)}, ${escapeHtml(d.personal.city)}</div>
+
+          <div class="review-section-card">
+            <div class="review-section-head">
+              <h4>3. Educational Background</h4>
+              <button type="button" class="btn btn-outline btn-sm" onclick="window.JOIApp.setWizardStep(2)">Edit</button>
+            </div>
+            <div class="review-kv-grid">
+              <div class="review-kv-item">
+                <span class="review-kv-label">Senior High School / Last School</span>
+                <span class="review-kv-val">${escapeHtml(d.education.highSchool || 'Not specified')}</span>
+              </div>
+              <div class="review-kv-item">
+                <span class="review-kv-label">Learner Reference Number (LRN)</span>
+                <span class="review-kv-val">${escapeHtml(d.education.lrn || 'Not specified')}</span>
+              </div>
+              <div class="review-kv-item">
+                <span class="review-kv-label">Academic Track / Strand</span>
+                <span class="review-kv-val">${escapeHtml(d.education.strand || 'Not specified')}</span>
+              </div>
+              <div class="review-kv-item">
+                <span class="review-kv-label">Year Graduated</span>
+                <span class="review-kv-val">${escapeHtml(d.education.gradYear || 'Not specified')}</span>
+              </div>
+              <div class="review-kv-item">
+                <span class="review-kv-label">General Weighted Average (GWA %)</span>
+                <span class="review-kv-val">${escapeHtml(d.education.gwa || 'Not specified')}</span>
+              </div>
+              <div class="review-kv-item">
+                <span class="review-kv-label">Academic Honors / Distinction</span>
+                <span class="review-kv-val">${escapeHtml(d.education.honors || 'None')}</span>
+              </div>
+            </div>
           </div>
-          <div>
-            <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;">Educational Background</div>
-            <div style="font-size:13px;margin-top:2px;">${escapeHtml(d.education.highSchool || 'Not specified')} (${escapeHtml(d.education.strand)}) &bull; GWA: ${escapeHtml(d.education.gwa)}</div>
+
+          <div class="review-section-card">
+            <div class="review-section-head">
+              <h4>4. Family Information &amp; Emergency Guardian</h4>
+              <button type="button" class="btn btn-outline btn-sm" onclick="window.JOIApp.setWizardStep(3)">Edit</button>
+            </div>
+            <div class="review-kv-grid">
+              <div class="review-kv-item">
+                <span class="review-kv-label">Father's Name &amp; Occupation</span>
+                <span class="review-kv-val">${escapeHtml(d.family.fatherName || 'Not specified')} (${escapeHtml(d.family.fatherOccupation || 'N/A')})</span>
+              </div>
+              <div class="review-kv-item">
+                <span class="review-kv-label">Mother's Name &amp; Occupation</span>
+                <span class="review-kv-val">${escapeHtml(d.family.motherName || 'Not specified')} (${escapeHtml(d.family.motherOccupation || 'N/A')})</span>
+              </div>
+              <div class="review-kv-item">
+                <span class="review-kv-label">Household Annual Income Bracket</span>
+                <span class="review-kv-val">${escapeHtml(d.family.annualIncome || 'Not specified')}</span>
+              </div>
+              <div class="review-kv-item">
+                <span class="review-kv-label">Primary Emergency Contact</span>
+                <span class="review-kv-val">${escapeHtml(d.family.emergencyContactName || 'Not specified')} (${escapeHtml(d.family.emergencyContactRelation || 'Guardian')}) &mdash; ${escapeHtml(d.family.emergencyContactPhone || 'N/A')}</span>
+              </div>
+            </div>
           </div>
-          <div>
-            <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;">Portal Credentials</div>
-            <div style="font-size:13px;font-weight:600;color:var(--joi-navy);margin-top:2px;">Auto-generated upon submission (editable after email verification)</div>
-          </div>
-          <div>
-            <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;">Primary Emergency Contact</div>
-            <div style="font-size:13px;margin-top:2px;">${escapeHtml(d.family.emergencyContactName)} (${escapeHtml(d.family.emergencyContactRelation)}) — ${escapeHtml(d.family.emergencyContactPhone)}</div>
-          </div>
-          <div class="review-docs-summary">
-            <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;">Uploaded Admission Documents (Required)</div>
+
+          <div class="review-section-card">
+            <div class="review-section-head">
+              <h4>5. Uploaded Admission Documents</h4>
+              <button type="button" class="btn btn-outline btn-sm" onclick="window.JOIApp.setWizardStep(4)">Edit</button>
+            </div>
             <div class="review-docs-list">
               ${ADMISSION_DOCUMENTS.map(({ category, label }) => {
                 const file = state.applicationDocuments[category];
@@ -4551,6 +4733,198 @@
           ${application.strAdmissionStatus === 'Approved' ? `
             <div class="alert-banner alert-info app-status-banner"><div><strong>Admission approved.</strong> Your official Student ID and temporary password were sent to your registered email. Use Student Access to sign in with that Student ID. Your applicant account remains limited to this status page until the official password transition is complete.</div></div>
           ` : ''}
+
+          ${(() => {
+            const appPayments = (Array.isArray(data.payments) ? [...data.payments] : []).sort((a, b) => {
+              const tDiff = (Date.parse(b.dteCreated || '') || 0) - (Date.parse(a.dteCreated || '') || 0);
+              return tDiff !== 0 ? tDiff : Number(b.lngPaymentID || 0) - Number(a.lngPaymentID || 0);
+            });
+            const appAssess = data.assessment || {};
+            const baseAssessment = Number(appAssess.baseAssessment || appAssess.grossAssessment || student.curCourseCost || 29050);
+            const verifiedPayments = Number(appAssess.verifiedPayments || 0);
+            const remainingBalance = Number(
+              appAssess.balance !== undefined ? appAssess.balance : Math.max(0, baseAssessment - verifiedPayments)
+            );
+            const latestAppPay = appPayments[0] || null;
+            const selectedAppMethod = latestAppPay?.strPaymentMethod === 'QR Ph Dynamic (All Banks / InstaPay)'
+              ? 'QR Ph Dynamic (All Banks / InstaPay)'
+              : 'QR Ph Dynamic (GCash)';
+            const selectedAppQrImg = selectedAppMethod === 'QR Ph Dynamic (All Banks / InstaPay)'
+              ? '/assets/onlinepayment-all-banks.png'
+              : '/assets/onlinepayment.jpg';
+            const isPdfFile = (p) => String(p?.strReceiptFileName || '').toLowerCase().endsWith('.pdf');
+            const isPendingReceipt = (statusStr) => {
+              const s = String(statusStr || '').trim().toLowerCase();
+              return s.includes('pending') || s.includes('for approval');
+            };
+            return `
+              <div class="panel-card app-qr-payment-card">
+                <div class="panel-header">
+                  <h3>Online QR Payment (Downpayment / Tuition)</h3>
+                  <span class="badge ${remainingBalance === 0 ? 'badge-success' : 'badge-warning'}" data-applicant-payment-balance>
+                    ${remainingBalance === 0 ? 'Fully Settled' : `Remaining Balance: ${formatPHP(remainingBalance)}`}
+                  </span>
+                </div>
+                <div class="panel-body">
+                  <div class="stu-pay-layout">
+                    <div class="stu-qr-box">
+                      <div class="stu-qr-heading">JOI ACADEMY OFFICIAL QR PH</div>
+                      <div class="stu-qr-frame">
+                        <img id="app-qr-payment-image" src="${selectedAppQrImg}" alt="${escapeHtml(selectedAppMethod)} payment QR code" class="stu-qr-img" />
+                      </div>
+                      <div class="stu-qr-channel">
+                        <span id="app-qr-payment-channel-label" class="badge badge-navy">${escapeHtml(selectedAppMethod)}</span>
+                      </div>
+                      <div class="app-qr-instructions">
+                        <strong>Payment Instructions</strong>
+                        <ol>
+                          <li>Scan the official Jewel of Intellect Academy QR code using GCash or any InstaPay / QR Ph banking app.</li>
+                          <li>Pay a partial downpayment, or full tuition amount.</li>
+                          <li>Enter your exact payment amount and reference number, then upload your receipt below for Finance verification.</li>
+                        </ol>
+                      </div>
+                    </div>
+
+                    <div class="stu-pay-right">
+                      <div class="stu-ledger-card">
+                        <h4 class="stu-subcard-title">Assessment &amp; Payment Summary</h4>
+                        <table class="mcl-table stu-ledger-table">
+                          <tbody>
+                            <tr>
+                              <td>
+                                <strong>Degree Program Base Assessment</strong>
+                                <div class="app-pay-program-sub">${escapeHtml(intendedProgram)}</div>
+                              </td>
+                              <td class="stu-ledger-amt">${formatPHP(baseAssessment)}</td>
+                            </tr>
+                            <tr>
+                              <td>Total Verified Payments</td>
+                              <td data-applicant-verified-payments class="stu-ledger-amt stu-ledger-paid">- ${formatPHP(verifiedPayments)}</td>
+                            </tr>
+                            <tr class="stu-ledger-net">
+                              <td><strong>Remaining Balance</strong></td>
+                              <td data-applicant-remaining-balance class="stu-ledger-amt" style="font-weight:800;font-size:15px;color:${remainingBalance > 0 ? '#b45309' : '#157347'};">${formatPHP(remainingBalance)}</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                        <p class="app-pay-optional-note">
+                          Optional: You may pay partial downpayment, or full tuition online without visiting the campus. Verified payments are linked directly to your Student ID (<code>${escapeHtml(student.strStudentNo || '—')}</code>) and automatically carry over once enrolled.
+                        </p>
+                      </div>
+
+                      <div id="applicant-qr-payment-form" class="stu-receipt-card">
+                        <h4 class="stu-subcard-title">Submit Payment Receipt</h4>
+                        <div class="app-pay-receipt-grid">
+                          <div class="form-field">
+                            <label for="app-qr-pay-amount">Payment Amount (PHP) <span style="color:#dc2626;">*</span></label>
+                            <input id="app-qr-pay-amount" type="number" min="0.01" step="0.01" inputmode="decimal" required placeholder="e.g. 5000.00" oninput="window.JOIApp.sanitizePaymentAmount(this)" />
+                          </div>
+                          <div class="form-field">
+                            <label for="app-qr-pay-ref">Reference / Transaction Number <span style="color:#dc2626;">*</span></label>
+                            <input id="app-qr-pay-ref" type="text" required maxlength="64" placeholder="e.g. GCASH-9021847521" oninput="window.JOIApp.sanitizePaymentReference(this)" />
+                          </div>
+                          <div class="form-field">
+                            <label for="app-qr-pay-method">Payment Channel</label>
+                            <select id="app-qr-pay-method" onchange="window.JOIApp.updateApplicantPaymentQR(this.value)">
+                              <option value="QR Ph Dynamic (GCash)" ${selectedAppMethod === 'QR Ph Dynamic (GCash)' ? 'selected' : ''}>QR Ph Dynamic (GCash)</option>
+                              <option value="QR Ph Dynamic (All Banks / InstaPay)" ${selectedAppMethod === 'QR Ph Dynamic (All Banks / InstaPay)' ? 'selected' : ''}>QR Ph Dynamic (All Banks / InstaPay)</option>
+                            </select>
+                          </div>
+                          <div class="form-field">
+                            <label for="app-qr-pay-receipt">Upload Payment Receipt (PNG, JPG, WebP, or PDF) <span style="color:#dc2626;">*</span></label>
+                            <input id="app-qr-pay-receipt" type="file" required accept="image/png,image/jpeg,image/webp,application/pdf,.png,.jpg,.jpeg,.webp,.pdf" onchange="window.JOIApp.previewApplicantReceipt(this)" />
+                            <small style="color:#64748b;">PNG, JPG, WebP, or PDF; max 3 MB.</small>
+                            <div id="app-qr-pay-receipt-preview" class="stu-receipt-preview-box" style="display:none;">
+                              <img id="app-qr-pay-receipt-preview-image" alt="Receipt preview" style="width:44px;height:44px;object-fit:cover;border:1px solid #cbd5e1;border-radius:6px;flex-shrink:0;" />
+                              <span id="app-qr-pay-receipt-file-name" class="stu-receipt-preview-name"></span>
+                              <button
+                                type="button"
+                                class="stu-remove-file-btn"
+                                title="Remove / Undo selected file"
+                                aria-label="Remove selected file"
+                                onclick="window.JOIApp.removeApplicantReceiptFile()"
+                              >&times; Remove</button>
+                            </div>
+                          </div>
+                        </div>
+                        <div class="stu-receipt-submit-row">
+                          <button id="app-qr-pay-submit-btn" type="button" class="btn btn-primary" ${state.applicantPaymentBusy ? 'disabled' : ''} onclick="window.JOIApp.submitApplicantQRPayment()">
+                            ${state.applicantPaymentBusy ? 'Submitting...' : 'Submit Payment Receipt'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="app-pay-history-wrap">
+                    <div class="app-pay-history-head">
+                      <h4 class="stu-subcard-title" style="margin:0;">Payment &amp; Receipt History</h4>
+                      <span class="badge badge-info">${appPayments.length} ${appPayments.length === 1 ? 'Receipt' : 'Receipts'}</span>
+                    </div>
+                    <div class="mcl-sheet fg-sheet">
+                      <div class="data-table-wrap">
+                        <table class="mcl-table stu-pay-table">
+                          <thead>
+                            <tr>
+                              <th class="stu-pay-col-date">Date</th>
+                              <th class="stu-pay-col-ref">Reference No.</th>
+                              <th class="stu-pay-col-amt">Amount</th>
+                              <th class="stu-pay-col-receipt">Receipt Preview</th>
+                              <th class="stu-pay-col-status">Status</th>
+                              <th class="stu-pay-col-remarks">Action / Remarks</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            ${appPayments.length === 0 ? `
+                              <tr class="mcl-empty-row"><td colspan="6">No payment receipts submitted yet.</td></tr>
+                            ` : appPayments.map((p) => `
+                              <tr>
+                                <td class="stu-pay-col-date">${escapeHtml(formatReadableDateTime(p.dteCreated))}</td>
+                                <td class="stu-pay-col-ref"><code>${escapeHtml(p.strReferenceNo || '—')}</code></td>
+                                <td class="stu-pay-col-amt"><strong>${formatPHP(p.curAmount)}</strong></td>
+                                <td class="stu-pay-col-receipt">
+                                  ${p.strReceiptUrl ? `
+                                    <div class="stu-latest-receipt-cell">
+                                      ${!isPdfFile(p) ? `
+                                        <a href="${escapeHtml(p.strReceiptUrl)}" target="_blank" rel="noopener noreferrer" class="stu-receipt-thumb-link" title="Open uploaded receipt">
+                                          <img src="${escapeHtml(p.strReceiptUrl)}" alt="Uploaded payment receipt" class="stu-receipt-thumb" />
+                                        </a>
+                                      ` : ''}
+                                      <a class="btn btn-outline btn-sm app-doc-link" href="${escapeHtml(p.strReceiptUrl)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(p.strReceiptFileName || 'View receipt')}">
+                                        ${isPdfFile(p) ? 'View PDF' : 'View'}
+                                      </a>
+                                    </div>
+                                  ` : `<span style="color:#64748b;font-size:12px;">${escapeHtml(p.strReceiptFileName || 'No file')}</span>`}
+                                </td>
+                                <td class="stu-pay-col-status">
+                                  <span class="badge ${paymentStatusBadgeClass(p.strStatus)}" data-applicant-payment-status-id="${Number(p.lngPaymentID)}">
+                                    ${escapeHtml(applicantPaymentStatusLabel(p.strStatus))}
+                                  </span>
+                                </td>
+                                <td class="stu-pay-col-remarks">
+                                  <div class="app-pay-action-cell">
+                                    ${isPendingReceipt(p.strStatus) ? `
+                                      <button
+                                        type="button"
+                                        class="btn btn-outline btn-sm stu-cancel-pay-btn"
+                                        onclick="window.JOIApp.cancelApplicantQRPayment(${Number(p.lngPaymentID)}, '${escapeHtml(p.strReferenceNo || '')}')"
+                                      >Undo Upload</button>
+                                    ` : `
+                                      <span style="font-size:12px;color:#475569;">${escapeHtml(p.strRemarks || '—')}</span>
+                                    `}
+                                  </div>
+                                </td>
+                              </tr>
+                            `).join('')}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            `;
+          })()}
           ${application.strAdmissionStatus === 'Rejected' ? `
             <div class="alert-banner alert-inc app-status-banner"><div><strong>Application decision:</strong> ${escapeHtml(application.strRegistrarRemarks || 'Please contact the Registrar for information.')}</div></div>
           ` : ''}
@@ -5465,8 +5839,12 @@
                     <h4 class="stu-subcard-title">Submit QR Payment Transaction Receipt</h4>
                     <div class="stu-receipt-grid">
                       <div class="form-field">
-                        <label for="qr-pay-amount">Amount Paid (PHP)</label>
-                        <input id="qr-pay-amount" type="text" inputmode="decimal" placeholder="Enter amount paid" oninput="window.JOIApp.sanitizePaymentAmount(this)" />
+                        <label for="qr-pay-amount">Amount Paid (PHP) <span style="color:#dc2626;">*</span></label>
+                        <input id="qr-pay-amount" type="text" inputmode="decimal" required placeholder="e.g. 5000.00" oninput="window.JOIApp.sanitizePaymentAmount(this)" />
+                      </div>
+                      <div class="form-field">
+                        <label for="qr-pay-ref">Reference / Transaction Number <span style="color:#dc2626;">*</span></label>
+                        <input id="qr-pay-ref" type="text" required maxlength="64" placeholder="e.g. GCASH-9021847521" oninput="window.JOIApp.sanitizePaymentReference(this)" />
                       </div>
                       <div class="form-field">
                         <label for="qr-pay-method">Payment Method</label>
@@ -5476,8 +5854,8 @@
                         </select>
                       </div>
                       <div class="form-field">
-                        <label for="qr-pay-receipt">Upload Receipt / Screenshot (PNG, JPG, WebP, or PDF)</label>
-                        <input id="qr-pay-receipt" type="file" accept="image/png,image/jpeg,image/webp,application/pdf,.png,.jpg,.jpeg,.webp,.pdf" onchange="window.JOIApp.previewStudentReceipt(this)" />
+                        <label for="qr-pay-receipt">Upload Receipt / Screenshot (PNG, JPG, WebP, or PDF) <span style="color:#dc2626;">*</span></label>
+                        <input id="qr-pay-receipt" type="file" required accept="image/png,image/jpeg,image/webp,application/pdf,.png,.jpg,.jpeg,.webp,.pdf" onchange="window.JOIApp.previewStudentReceipt(this)" />
                         <small style="color:#64748b;">PNG, JPG, WebP, or PDF; max 3 MB.</small>
                         <div id="qr-pay-receipt-preview" class="stu-receipt-preview-box" style="display:none;">
                           <img id="qr-pay-receipt-preview-image" alt="Receipt preview" style="width:44px;height:44px;object-fit:cover;border:1px solid #cbd5e1;border-radius:6px;flex-shrink:0;" />
@@ -5765,7 +6143,8 @@
         </div>
       `;
     } else if (state.studentTab === 'profile') {
-      const isLocked = stu.strStudentType === 'Returning';
+      const isLocked = stu.strStudentType === 'Returning'
+        || ['Unofficially Enrolled', 'Officially Enrolled'].includes(String(stu.strLifecycleStatus || '').trim());
 
       const formatProfileDate = (raw) => {
         if (!raw) return 'Not specified';
@@ -5808,10 +6187,24 @@
         formatProfileDateTime(stu.dtmLastChanged)
       ].filter(Boolean).join(' • ');
 
+      const programLabel = bundle.course
+        ? `${bundle.course.strCourseCode || ''} — ${bundle.course.strCourseDescription || ''}`.replace(/^ — /, '')
+        : 'Not assigned';
+
       tabContent = `
+        ${isLocked ? `
+          <div class="alert-banner alert-info" role="status" style="margin-bottom:16px;">
+            <div>
+              <strong>Read-Only Profile Lock Active (FR-001):</strong>
+              Personal, demographic, and academic profile details are locked for enrolled and returning students to preserve official Registrar records. To request profile corrections, contact the Office of the Registrar. You may update your account password below.
+            </div>
+            <span class="badge badge-navy">Read-Only</span>
+          </div>
+        ` : ''}
+
         <div class="panel-card">
           <div class="panel-header">
-            <h3>Master Student Record</h3>
+            <h3>Master Student Record (Read-Only)</h3>
             <span class="badge badge-navy">${escapeHtml(stu.strStudentNo || '—')}</span>
           </div>
           <div class="panel-body">
@@ -5826,6 +6219,18 @@
                   <div class="app-info-field">
                     <span class="app-info-label">Full Name</span>
                     <span class="app-info-value">${escapeHtml(fullStudentName)}</span>
+                  </div>
+                  <div class="app-info-field">
+                    <span class="app-info-label">Degree Program</span>
+                    <span class="app-info-value">${escapeHtml(programLabel)}</span>
+                  </div>
+                  <div class="app-info-field">
+                    <span class="app-info-label">Year Level &amp; Registration Status</span>
+                    <span class="app-info-value">Year ${escapeHtml(String(stu.intYearLevel || 1))} &bull; ${escapeHtml(cleanProfileVal(stu.strRegistrationStatus, 'Regular'))} (${escapeHtml(cleanProfileVal(stu.strStudentType, 'Returning'))})</span>
+                  </div>
+                  <div class="app-info-field">
+                    <span class="app-info-label">Active Semester &amp; Lifecycle Status</span>
+                    <span class="app-info-value">${escapeHtml(cleanProfileVal(stu.strSemester, '1st Semester AY 2026-2027'))} &bull; ${escapeHtml(cleanProfileVal(stu.strLifecycleStatus, 'Unofficially Enrolled'))}</span>
                   </div>
                   <div class="app-info-field">
                     <span class="app-info-label">Date of Birth</span>
@@ -6214,14 +6619,21 @@
 
             <div class="csp-section-card">
               <div class="csp-section-head">Financial &amp; Payment History</div>
-              <p style="margin:0 0 10px;font-size:13.5px;color:#334155;">Outstanding balance: <strong>${formatPHP(student.curOutstandingBalance)}</strong> &bull; Current lifecycle: <strong>${escapeHtml(student.strLifecycleStatus)}</strong></p>
+              <p style="margin:0 0 10px;font-size:13.5px;color:#334155;">
+                Base / Gross Assessment: <strong>${formatPHP(profile.bundle.assessment?.grossAssessment ?? student.curCourseCost ?? 0)}</strong>
+                &bull; Verified Payments: <strong style="color:#15803d;">${formatPHP(profile.bundle.assessment?.verifiedPayments ?? 0)}</strong>
+                &bull; Outstanding Balance: <strong>${formatPHP(student.curOutstandingBalance)}</strong>
+                &bull; Current Lifecycle: <strong>${escapeHtml(student.strLifecycleStatus)}</strong>
+              </p>
               ${profile.bundle.payments.length ? `
                 <div class="data-table-wrap">
                   <table class="data-table">
                     <thead>
                       <tr>
+                        <th>Date</th>
                         <th>Reference No.</th>
                         <th>Amount</th>
+                        <th>Receipt</th>
                         <th>Status</th>
                         <th>Remarks</th>
                       </tr>
@@ -6229,9 +6641,11 @@
                     <tbody>
                       ${profile.bundle.payments.map((payment) => `
                         <tr>
+                          <td>${escapeHtml(formatSubmittedDate(payment.dteCreated))}</td>
                           <td><code>${escapeHtml(payment.strReferenceNo || '—')}</code></td>
                           <td><strong>${formatPHP(payment.curAmount)}</strong></td>
-                          <td><span class="badge ${String(payment.strStatus || '').toLowerCase().includes('paid') || String(payment.strStatus || '').toLowerCase().includes('verified') ? 'badge-success' : 'badge-warning'}">${escapeHtml(payment.strStatus || '—')}</span></td>
+                          <td>${payment.strReceiptUrl ? `<a class="btn btn-outline btn-sm app-doc-link" href="${escapeHtml(payment.strReceiptUrl)}" target="_blank" rel="noopener noreferrer">View</a>` : '—'}</td>
+                          <td><span class="badge ${paymentStatusBadgeClass(payment.strStatus)}">${escapeHtml(payment.strStatus || '—')}</span></td>
                           <td class="csp-wrap-cell">${escapeHtml(payment.strRemarks || '—')}</td>
                         </tr>
                       `).join('')}
@@ -7102,6 +7516,9 @@
                           <td class="mcl-col-name">${escapeHtml(upperName)}</td>
                           <td class="fin-col-enroll">
                             <span class="badge ${enrollmentStatusBadgeClass(s.strEnrollmentStatus)}">${escapeHtml(s.strEnrollmentStatus || '—')}</span>
+                            ${['Pending Application', 'Pre-Registered'].includes(String(s.strLifecycleStatus || '')) && s.strLifecycleStatus !== s.strEnrollmentStatus ? `
+                              <div style="margin-top:4px;"><span class="badge badge-info">${escapeHtml(s.strLifecycleStatus)}</span></div>
+                            ` : ''}
                           </td>
                           <td class="fin-col-tag">
                             <span class="badge ${tagClass}">${escapeHtml(enrollmentTag)}</span>
@@ -7176,7 +7593,12 @@
                           ${escapeHtml(paymentStatusLabel(p.strStatus))}
                         </span>
                       </td>
-                      <td><span class="badge badge-navy">${escapeHtml(p.strEnrollmentStatus)}</span></td>
+                      <td>
+                        <span class="badge badge-navy">${escapeHtml(p.strEnrollmentStatus || '—')}</span>
+                        ${['Pending Application', 'Pre-Registered'].includes(String(p.strLifecycleStatus || '')) && p.strLifecycleStatus !== p.strEnrollmentStatus ? `
+                          <div style="margin-top:4px;"><span class="badge badge-info">${escapeHtml(p.strLifecycleStatus)}</span></div>
+                        ` : ''}
+                      </td>
                       <td>
                         <div style="display:flex;gap:5px;flex-wrap:wrap;">
                           <button type="button" class="btn ${p.strStatus === 'Paid / Verified' ? 'btn-success' : 'btn-outline'} btn-sm" onclick="window.JOIApp.financeVerifyPayment(${p.lngPaymentID}, 'Paid / Verified')">
@@ -7507,7 +7929,10 @@
         <div class="panel-card">
           <div class="panel-header">
             <h3>Database Management &amp; Live Supabase Table Inspector</h3>
-            <span class="badge badge-info">Backups managed in Supabase Dashboard</span>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span class="badge badge-success">Automated Daily Backup Active (NFR-008)</span>
+              <button type="button" class="btn btn-gold btn-sm" onclick="window.JOIApp.runAdminBackupSnapshot()">Run Backup Snapshot Now</button>
+            </div>
           </div>
           <div class="panel-body">
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
@@ -7928,6 +8353,127 @@
     `;
   }
 
+  // =========================================================================
+  // 15-MINUTE IDLE SESSION TIMEOUT MONITOR (NFR-007)
+  // =========================================================================
+  const IDLE_WARNING_MS = 13 * 60 * 1000; // 13 minutes -> 2-minute countdown warning
+  const IDLE_TIMEOUT_MS = 15 * 60 * 1000; // 15 minutes -> automatic sign-out
+  const idleMonitor = {
+    active: false,
+    warningVisible: false,
+    lastActivityAt: Date.now(),
+    warningTimer: null,
+    logoutTimer: null,
+    countdownInterval: null,
+    throttleUntil: 0,
+    listenersBound: false
+  };
+
+  function formatIdleCountdown(msRemaining) {
+    const totalSec = Math.max(0, Math.ceil(msRemaining / 1000));
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+
+  function renderIdleTimeoutModal() {
+    const container = document.getElementById('idle-timeout-modal-root');
+    if (!container) return;
+    if (!idleMonitor.warningVisible || !state.currentUser) {
+      container.innerHTML = '';
+      return;
+    }
+    const remainingMs = Math.max(0, (idleMonitor.lastActivityAt + IDLE_TIMEOUT_MS) - Date.now());
+    container.innerHTML = `
+      <div class="idle-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="idle-timeout-title">
+        <div class="idle-modal-card">
+          <h3 id="idle-timeout-title">Session Inactivity Warning</h3>
+          <p>Your session will expire in 2 minutes due to inactivity. Please confirm if you would like to continue working.</p>
+          <div class="idle-countdown-pill" id="idle-timeout-countdown">${formatIdleCountdown(remainingMs)}</div>
+          <div class="idle-modal-actions">
+            <button type="button" class="btn btn-gold" onclick="window.JOIApp.staySignedIn()">Stay Signed In</button>
+            <button type="button" class="btn btn-outline" onclick="window.JOIApp.logout()">Sign Out Now</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function clearIdleTimers() {
+    if (idleMonitor.warningTimer) clearTimeout(idleMonitor.warningTimer);
+    if (idleMonitor.logoutTimer) clearTimeout(idleMonitor.logoutTimer);
+    if (idleMonitor.countdownInterval) clearInterval(idleMonitor.countdownInterval);
+    idleMonitor.warningTimer = null;
+    idleMonitor.logoutTimer = null;
+    idleMonitor.countdownInterval = null;
+  }
+
+  function stopIdleMonitor() {
+    idleMonitor.active = false;
+    idleMonitor.warningVisible = false;
+    clearIdleTimers();
+    renderIdleTimeoutModal();
+  }
+
+  function scheduleIdleTimers() {
+    clearIdleTimers();
+    idleMonitor.lastActivityAt = Date.now();
+    idleMonitor.warningVisible = false;
+    renderIdleTimeoutModal();
+
+    idleMonitor.warningTimer = setTimeout(() => {
+      if (!state.currentUser) return;
+      idleMonitor.warningVisible = true;
+      renderIdleTimeoutModal();
+      idleMonitor.countdownInterval = setInterval(() => {
+        if (!state.currentUser || !idleMonitor.warningVisible) {
+          clearInterval(idleMonitor.countdownInterval);
+          idleMonitor.countdownInterval = null;
+          return;
+        }
+        const remainingMs = Math.max(0, (idleMonitor.lastActivityAt + IDLE_TIMEOUT_MS) - Date.now());
+        const el = document.getElementById('idle-timeout-countdown');
+        if (el) el.textContent = formatIdleCountdown(remainingMs);
+      }, 1000);
+    }, IDLE_WARNING_MS);
+
+    idleMonitor.logoutTimer = setTimeout(() => {
+      if (!state.currentUser) return;
+      stopIdleMonitor();
+      try {
+        sessionStorage.removeItem('joi_session_token');
+        localStorage.removeItem('joi_session_token');
+      } catch (_) {}
+      window.JOIApp.logout('Your session expired after 15 minutes of inactivity. Please sign in again.');
+    }, IDLE_TIMEOUT_MS);
+  }
+
+  function handleUserActivity() {
+    if (!idleMonitor.active || !state.currentUser) return;
+    // Once the warning modal is displayed, require explicit "Stay Signed In" click
+    if (idleMonitor.warningVisible) return;
+    const now = Date.now();
+    if (now < idleMonitor.throttleUntil) return;
+    idleMonitor.throttleUntil = now + 1000;
+    scheduleIdleTimers();
+  }
+
+  function syncIdleMonitorWithAuth() {
+    if (!idleMonitor.listenersBound && typeof window !== 'undefined') {
+      ['mousemove', 'keydown', 'click', 'scroll', 'touchstart'].forEach((evt) => {
+        window.addEventListener(evt, handleUserActivity, { passive: true });
+      });
+      idleMonitor.listenersBound = true;
+    }
+    const isAuthenticated = Boolean(state.currentUser && state.currentUser.token);
+    if (isAuthenticated && !idleMonitor.active) {
+      idleMonitor.active = true;
+      scheduleIdleTimers();
+    } else if (!isAuthenticated && idleMonitor.active) {
+      stopIdleMonitor();
+    }
+  }
+
   function render() {
     const root = document.getElementById('app-root');
     if (!root) return;
@@ -7958,6 +8504,7 @@
       html = renderStaffPortal();
     }
     root.innerHTML = html + renderForgotPasswordModal() + renderSubmissionConfirmationModal() + renderDeanFacultySubjectsModal();
+    syncIdleMonitorWithAuth();
   }
 
   // =========================================================================
@@ -8022,7 +8569,23 @@
     submitAuth(mode) {
       loginWithCredentials(mode, state.authInput.identifier, state.authInput.password);
     },
-    logout() {
+    staySignedIn() {
+      if (!state.currentUser) return;
+      idleMonitor.active = true;
+      scheduleIdleTimers();
+      showToast('Session extended. You remain signed in.', 'success');
+    },
+    async runAdminBackupSnapshot() {
+      try {
+        const res = await apiFetch('/api/admin/backup', { method: 'POST' });
+        showToast(res.message || 'Database backup snapshot created.', 'success');
+        await refreshStaffPortal();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    },
+    logout(customMessage) {
+      stopIdleMonitor();
       state.currentUser = null;
       state.studentBundle = null;
       state.studentPaymentStatusFilter = 'ALL';
@@ -8078,7 +8641,7 @@
       state.masterListSectionFilter = 'ALL';
       state.masterListSearch = '';
       navigate('landing');
-      showToast('You have been signed out safely.');
+      showToast(typeof customMessage === 'string' && customMessage ? customMessage : 'You have been signed out safely.');
     },
     async refreshApplicantStatus() {
       try {
@@ -8342,7 +8905,7 @@
         const { yearLevel: _omitYearLevel, ...cleanEducation } = d.education || {};
         const { username: _omitUsername, password: _omitPassword, ...cleanDraft } = d;
         const payload = { ...cleanDraft, education: cleanEducation };
-        const res = await apiFetch('/api/applicant/apply', {
+        const res = await apiFetch('/api/applicant/submit', {
           method: 'POST',
           body: JSON.stringify(payload)
         });
@@ -8464,20 +9027,28 @@
         if (!Number.isFinite(Number(amount)) || Number(amount) <= 0) {
           throw new Error('Enter a positive amount paid.');
         }
+        const refEl = document.getElementById('qr-pay-ref');
+        const referenceNo = String(refEl?.value || '')
+          .trim()
+          .replace(/[^A-Za-z0-9-]/g, '')
+          .slice(0, 64);
+        if (referenceNo.length < 3) {
+          throw new Error('Enter a valid Reference / Transaction Number (at least 3 alphanumeric or hyphen characters).');
+        }
         const paymentMethod = document.getElementById('qr-pay-method').value;
         const receiptFile = document.getElementById('qr-pay-receipt').files[0];
-        if (!receiptFile) throw new Error('Choose a receipt image before submitting.');
+        if (!receiptFile) throw new Error('Choose a receipt file before submitting.');
         const receiptDataUrl = await new Promise((resolve, reject) => {
           const reader = new FileReader();
           reader.addEventListener('load', () => {
             if (typeof reader.result !== 'string') {
-              reject(new Error('Could not read the selected receipt image.'));
+              reject(new Error('Could not read the selected receipt file.'));
               return;
             }
             resolve(reader.result);
           });
           reader.addEventListener('error', () => {
-            reject(reader.error || new Error('Could not read the selected receipt image.'));
+            reject(reader.error || new Error('Could not read the selected receipt file.'));
           });
           reader.readAsDataURL(receiptFile);
         });
@@ -8486,11 +9057,13 @@
           body: JSON.stringify({
             studentId: state.currentUser.studentId,
             amount,
+            referenceNo,
             paymentMethod,
             receiptFileName: receiptFile.name,
             receiptDataUrl
           })
         });
+        clearPaymentReceiptPreview();
         state.studentBundle = res.bundle;
         render();
         showToast(res.message, 'success');
@@ -8508,6 +9081,158 @@
       input.value = decimalPoint < 0
         ? sanitized
         : `${sanitized.slice(0, decimalPoint + 1)}${sanitized.slice(decimalPoint + 1).replace(/\./g, '')}`;
+    },
+    sanitizePaymentReference(input) {
+      input.value = String(input.value || '')
+        .replace(/[^A-Za-z0-9-]/g, '')
+        .slice(0, 64);
+    },
+    updateApplicantPaymentQR(paymentMethod) {
+      const isAllBanks = paymentMethod === 'QR Ph Dynamic (All Banks / InstaPay)';
+      const qrSrc = isAllBanks ? '/assets/onlinepayment-all-banks.png' : '/assets/onlinepayment.jpg';
+      const image = document.getElementById('app-qr-payment-image');
+      const label = document.getElementById('app-qr-payment-channel-label');
+      if (!image || !label) return;
+      image.src = qrSrc;
+      image.alt = `${paymentMethod} payment QR code`;
+      label.textContent = paymentMethod;
+    },
+    previewApplicantReceipt(input) {
+      const file = input.files?.[0];
+      if (!file) return;
+      const allowedTypes = ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'];
+      if (!allowedTypes.includes(file.type)) {
+        input.value = '';
+        clearApplicantReceiptPreview();
+        showToast('Choose a PNG, JPG, WebP, or PDF receipt file.', 'error');
+        return;
+      }
+      if (file.size > 3 * 1024 * 1024) {
+        input.value = '';
+        clearApplicantReceiptPreview();
+        showToast('Receipt file must be smaller than 3 MB.', 'error');
+        return;
+      }
+      if (state.applicantReceiptPreviewUrl) URL.revokeObjectURL(state.applicantReceiptPreviewUrl);
+      state.applicantReceiptPreviewUrl = URL.createObjectURL(file);
+      const preview = document.getElementById('app-qr-pay-receipt-preview');
+      const image = document.getElementById('app-qr-pay-receipt-preview-image');
+      const fileName = document.getElementById('app-qr-pay-receipt-file-name');
+      if (!preview || !image || !fileName) return;
+      if (file.type === 'application/pdf') {
+        image.style.display = 'none';
+      } else {
+        image.style.display = '';
+        image.src = state.applicantReceiptPreviewUrl;
+      }
+      fileName.textContent = file.name;
+      preview.style.display = 'flex';
+    },
+    removeApplicantReceiptFile() {
+      const input = document.getElementById('app-qr-pay-receipt');
+      if (input) input.value = '';
+      clearApplicantReceiptPreview();
+      showToast('Selected receipt file removed.', 'info');
+    },
+    async submitApplicantQRPayment() {
+      if (state.applicantPaymentBusy) return;
+      try {
+        const amountEl = document.getElementById('app-qr-pay-amount');
+        const refEl = document.getElementById('app-qr-pay-ref');
+        const methodEl = document.getElementById('app-qr-pay-method');
+        const receiptEl = document.getElementById('app-qr-pay-receipt');
+
+        const amount = Number(amountEl?.value);
+        if (!Number.isFinite(amount) || amount <= 0) {
+          throw new Error('Enter a valid payment amount greater than 0.');
+        }
+        const referenceNo = String(refEl?.value || '')
+          .trim()
+          .replace(/[^A-Za-z0-9-]/g, '')
+          .slice(0, 64);
+        if (referenceNo.length < 3) {
+          throw new Error('Enter a valid Reference / Transaction Number (at least 3 alphanumeric or hyphen characters).');
+        }
+        const paymentMethod = methodEl?.value || 'QR Ph Dynamic (GCash)';
+        const receiptFile = receiptEl?.files?.[0];
+        if (!receiptFile) {
+          throw new Error('Upload a payment receipt (PNG, JPG, WebP, or PDF) before submitting.');
+        }
+
+        const submitBtn = document.getElementById('app-qr-pay-submit-btn');
+        state.applicantPaymentBusy = true;
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.textContent = 'Submitting...';
+        }
+
+        const receiptDataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.addEventListener('load', () => {
+            if (typeof reader.result !== 'string') {
+              reject(new Error('Could not read the selected receipt file.'));
+              return;
+            }
+            resolve(reader.result);
+          });
+          reader.addEventListener('error', () => {
+            reject(reader.error || new Error('Could not read the selected receipt file.'));
+          });
+          reader.readAsDataURL(receiptFile);
+        });
+
+        const res = await apiFetch('/api/applicant/submit-qr-payment', {
+          method: 'POST',
+          body: JSON.stringify({
+            amount,
+            referenceNo,
+            paymentMethod,
+            receiptFileName: receiptFile.name,
+            receiptDataUrl
+          })
+        });
+        clearApplicantReceiptPreview();
+        if (state.applicantStatus) {
+          state.applicantStatus.assessment = res.assessment || state.applicantStatus.assessment;
+          state.applicantStatus.payments = res.payments || state.applicantStatus.payments;
+          if (state.applicantStatus.student && res.assessment) {
+            state.applicantStatus.student.curOutstandingBalance = Number(res.assessment.balance || 0);
+          }
+        }
+        state.applicantPaymentBusy = false;
+        render();
+        showToast(res.message, 'success');
+      } catch (err) {
+        state.applicantPaymentBusy = false;
+        const submitBtn = document.getElementById('app-qr-pay-submit-btn');
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Submit Payment Receipt';
+        }
+        showToast(err.message, 'error');
+      }
+    },
+    async cancelApplicantQRPayment(paymentId, referenceNo = '') {
+      const label = referenceNo ? ` (${referenceNo})` : '';
+      const confirmed = window.confirm(`Undo and remove this pending payment receipt${label}? This cannot be undone.`);
+      if (!confirmed) return;
+      try {
+        const res = await apiFetch('/api/applicant/cancel-qr-payment', {
+          method: 'POST',
+          body: JSON.stringify({ paymentId: Number(paymentId) })
+        });
+        if (state.applicantStatus) {
+          state.applicantStatus.assessment = res.assessment || state.applicantStatus.assessment;
+          state.applicantStatus.payments = res.payments || state.applicantStatus.payments;
+          if (state.applicantStatus.student && res.assessment) {
+            state.applicantStatus.student.curOutstandingBalance = Number(res.assessment.balance || 0);
+          }
+        }
+        render();
+        showToast(res.message, 'info');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
     },
     previewStudentReceipt(input) {
       const file = input.files?.[0];
@@ -9579,6 +10304,19 @@
     if (fileName) fileName.textContent = '';
   }
 
+  function clearApplicantReceiptPreview() {
+    if (state.applicantReceiptPreviewUrl) {
+      URL.revokeObjectURL(state.applicantReceiptPreviewUrl);
+      state.applicantReceiptPreviewUrl = null;
+    }
+    const preview = document.getElementById('app-qr-pay-receipt-preview');
+    const image = document.getElementById('app-qr-pay-receipt-preview-image');
+    const fileName = document.getElementById('app-qr-pay-receipt-file-name');
+    if (preview) preview.style.display = 'none';
+    if (image) image.removeAttribute('src');
+    if (fileName) fileName.textContent = '';
+  }
+
   // Initialize portal on DOM load
   document.addEventListener('DOMContentLoaded', () => {
     detectEmailVerificationCallback().then((emailHandled) => {
@@ -9588,7 +10326,10 @@
       });
     });
     loadPublicBootstrap();
-    window.setInterval(refreshStudentPaymentSummary, 5000);
+    window.setInterval(() => {
+      refreshStudentPaymentSummary();
+      refreshApplicantPaymentSummary();
+    }, 5000);
   });
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;

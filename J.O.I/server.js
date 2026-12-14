@@ -758,11 +758,14 @@ async function recalculateStudentBalance(studentId) {
   const student = await one('tblStudentInformation', 'lngStudentID', studentId);
   if (!student) return null;
 
-  const [loads, sections, payments] = await Promise.all([
+  const [loads, sections, payments, links] = await Promise.all([
     query(supabase.from('tblStudentSubjectLoad').select('*').eq('lngStudentID', studentId)),
     rows('tblSubjectSections', 'lngSectionID'),
-    query(supabase.from('tblPayments').select('curAmount').eq('lngStudentID', studentId).eq('strStatus', 'Paid / Verified'))
+    query(supabase.from('tblPayments').select('curAmount').eq('lngStudentID', studentId).eq('strStatus', 'Paid / Verified')),
+    query(supabase.from('tblLINKStudent_Course').select('lngCourseID').eq('lngStudentID', studentId).limit(1))
   ]);
+  const linkedCourse = links[0] ? await one('tblCourseList', 'lngCourseID', links[0].lngCourseID) : null;
+  const programBaseAssessment = Number(linkedCourse?.curCourseCost) || 29050;
   const sectionById = indexBy(sections, 'lngSectionID');
   const currentLoads = loads.filter((load) => load.strTerm === student.strSemester);
   let tuitionTotal = 0;
@@ -777,7 +780,7 @@ async function recalculateStudentBalance(studentId) {
   const miscFee = Number(student.curMiscFee) || 6850;
   const grossAssessment = currentLoads.length > 0
     ? tuitionTotal + labTotal + miscFee
-    : 29050;
+    : programBaseAssessment;
   const verifiedPayments = payments.reduce((total, payment) => total + Number(payment.curAmount), 0);
   const balance = Math.max(0, grossAssessment - verifiedPayments);
 
@@ -786,7 +789,7 @@ async function recalculateStudentBalance(studentId) {
     dtmLastChanged: new Date().toISOString()
   });
 
-  return { tuitionTotal, labTotal, miscFee, grossAssessment, verifiedPayments, balance };
+  return { tuitionTotal, labTotal, miscFee, baseAssessment: programBaseAssessment, grossAssessment, verifiedPayments, balance };
 }
 
 function isHistoricalArchiveSection(section) {
@@ -901,7 +904,7 @@ async function getStudentFullBundle(studentId) {
 }
 
 async function getEnrollmentRequirements(student) {
-  const [documents, loads] = await Promise.all([
+  const [documents, loads, approvedNotes, verifiedPayments] = await Promise.all([
     query(
       supabase.from('tblAdmissionDocuments')
         .select('strDocumentCategory,strStatus,strStoragePath,intSubmissionVersion')
@@ -912,6 +915,18 @@ async function getEnrollmentRequirements(student) {
         .select('lngLoadID,strStatus')
         .eq('lngStudentID', student.lngStudentID)
         .eq('strTerm', student.strSemester)
+    ),
+    query(
+      supabase.from('tblPromissoryNotes')
+        .select('curCoveredAmount')
+        .eq('lngStudentID', student.lngStudentID)
+        .eq('strStatus', 'Approved')
+    ),
+    query(
+      supabase.from('tblPayments')
+        .select('curAmount')
+        .eq('lngStudentID', student.lngStudentID)
+        .eq('strStatus', 'Paid / Verified')
     )
   ]);
   const requirements = [];
@@ -924,15 +939,40 @@ async function getEnrollmentRequirements(student) {
       requirements.push(`${label}: ${latest.strStatus === 'Rejected' ? 'resubmission required' : 'awaiting Registrar approval'}`);
     }
   }
-  if (Number(student.ysnHasINC) === 1) requirements.push('Academic clearance: incomplete grade outstanding');
+  const hasExpiredInc = Number(student.ysnHasINC) === 1
+    && student.dteINCIncurred
+    && (Date.now() - new Date(student.dteINCIncurred).getTime()) > 365 * 24 * 60 * 60 * 1000;
+  if (hasExpiredInc) {
+    requirements.push('Academic clearance: INC grade exceeded 1-year grace period (auto-expired to 5.00)');
+  }
   if (!loads.some((load) => load.strStatus !== 'Dropped')) requirements.push('Subject enlistment: no active subjects assigned');
-  if (Number(student.curOutstandingBalance || 0) > 0) {
+  const totalApprovedPn = (approvedNotes || []).reduce((sum, n) => sum + Number(n.curCoveredAmount || 0), 0);
+  const totalVerifiedPaid = (verifiedPayments || []).reduce((sum, p) => sum + Number(p.curAmount || 0), 0);
+  if (Number(student.curOutstandingBalance || 0) > 0 && totalApprovedPn <= 0 && totalVerifiedPaid <= 0) {
     requirements.push(`Financial clearance: ${formatPHPAmount(student.curOutstandingBalance)} outstanding`);
   }
   return {
     requirements,
     canConfirm: requirements.length === 0
   };
+}
+
+async function tryAutoConfirmEnrollment(studentId, actorId = null, triggerSource = 'FINANCE_AUTO_CLEARANCE') {
+  try {
+    const { data, error } = await supabase.rpc('joi_try_auto_confirm_enrollment', {
+      p_student_id: Number(studentId),
+      p_actor_id: actorId ? Number(actorId) : null,
+      p_trigger_source: triggerSource
+    });
+    if (error) {
+      console.error('[AUTO-ENROLLMENT] RPC failed:', error.message || error);
+      return { transitioned: false, error: error.message || String(error) };
+    }
+    return data || { transitioned: false };
+  } catch (err) {
+    console.error('[AUTO-ENROLLMENT] Unexpected error:', err?.message || err);
+    return { transitioned: false, error: err?.message || String(err) };
+  }
 }
 
 function formatPHPAmount(value) {
@@ -1068,9 +1108,13 @@ async function getStaffOverview(employee) {
           strFirstName: student.strFirstName,
           strLastName: student.strLastName,
           strEnrollmentStatus: student.strEnrollmentStatus,
+          strLifecycleStatus: student.strLifecycleStatus,
           strVerifierName: employeeById.get(String(payment.lngVerifiedByEmpID))?.strEmpName || null
         };
-      }).sort((a, b) => Number(a.strStatus !== 'Pending Verification') - Number(b.strStatus !== 'Pending Verification')),
+      }).sort((a, b) => {
+        const pDiff = Number(a.strStatus !== 'Pending Verification') - Number(b.strStatus !== 'Pending Verification');
+        return pDiff !== 0 ? pDiff : Number(b.lngPaymentID || 0) - Number(a.lngPaymentID || 0);
+      }),
       promissoryNotes: notes.map((note) => {
         const student = studentById.get(String(note.lngStudentID)) || {};
         return {
@@ -1414,9 +1458,13 @@ async function getStaffOverview(employee) {
         strFirstName: student.strFirstName,
         strLastName: student.strLastName,
         strEnrollmentStatus: student.strEnrollmentStatus,
+        strLifecycleStatus: student.strLifecycleStatus,
         strVerifierName: employeeById.get(String(payment.lngVerifiedByEmpID))?.strEmpName || null
       };
-    }).sort((a, b) => Number(a.strStatus !== 'Pending Verification') - Number(b.strStatus !== 'Pending Verification'));
+    }).sort((a, b) => {
+      const pDiff = Number(a.strStatus !== 'Pending Verification') - Number(b.strStatus !== 'Pending Verification');
+      return pDiff !== 0 ? pDiff : Number(b.lngPaymentID || 0) - Number(a.lngPaymentID || 0);
+    });
     overview.employees = employeeRows.map(cleanEmployee).map((emp) => ({
       ...emp,
       strEmpPosition: positionById.get(String(emp.lngEmpPositionID))?.strEmpPosition || null
@@ -2575,6 +2623,7 @@ async function createApplicant(body, req = null) {
       strApplicationStatus: 'Pending Application',
       strEnrollmentStatus: 'Pending Application',
       strLifecycleStatus: 'Pending Application',
+      curOutstandingBalance: Number(selectedCourse.curCourseCost) || 29050,
       dtmLifecycleChanged: new Date().toISOString(),
       ysnHasINC: 0,
       ysnDeanPreRegReleased: 0,
@@ -2872,7 +2921,7 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    if (pathname === '/api/applicant/apply' && req.method === 'POST') {
+    if ((pathname === '/api/applicant/apply' || pathname === '/api/applicant/submit') && req.method === 'POST') {
       const created = await createApplicant(await parseBody(req), req);
       let emailSent = Boolean(created.supabaseSignupEmailSent);
       let emailError = created.supabaseSignupEmailError || null;
@@ -2923,25 +2972,48 @@ const server = http.createServer(async (req, res) => {
         throw new HttpError(403, 'Only applicant and student accounts can update their credentials here.');
       }
       const student = principal.student;
-      const application = principal.application || await query(
-        supabase.from('tblAdmissions').select('*').eq('lngStudentID', student.lngStudentID).maybeSingle()
-      );
-      const verified = await isApplicantEmailVerified(application, principal.userId);
-      if (!verified) {
-        throw new HttpError(403, 'Please verify your email address first before changing your username and password.');
+      const rawBody = await parseBody(req);
+      const ALLOWED_CREDENTIAL_KEYS = new Set(['newUsername', 'newPassword', 'confirmPassword', 'currentPassword']);
+      const disallowedKeys = Object.keys(rawBody || {}).filter((k) => !ALLOWED_CREDENTIAL_KEYS.has(k));
+      if (disallowedKeys.length > 0) {
+        throw new HttpError(
+          403,
+          `Unauthorized profile modification rejected (${disallowedKeys.join(', ')}). Personal, demographic, and academic profile fields are locked (read-only) for enrolled and returning students (FR-001).`
+        );
       }
 
-      const { newUsername: rawNewUsername, newPassword: rawNewPassword } = await parseBody(req);
+      const isEnrolledOrReturning = principal.type === 'student'
+        || String(student.strStudentType || '').trim() === 'Returning'
+        || ['Unofficially Enrolled', 'Officially Enrolled'].includes(String(student.strLifecycleStatus || '').trim());
+
+      const { newUsername: rawNewUsername, newPassword: rawNewPassword } = rawBody;
       const trimmedUsername = String(rawNewUsername || '').trim();
       const newPassword = String(rawNewPassword || '');
 
+      if (isEnrolledOrReturning && trimmedUsername && trimmedUsername.toLowerCase() !== String(student.strUsername || '').trim().toLowerCase()) {
+        throw new HttpError(
+          403,
+          'Returning and enrolled students may only update their account password/security settings; username and profile fields are locked (FR-001).'
+        );
+      }
+
+      if (!isEnrolledOrReturning) {
+        const application = principal.application || await query(
+          supabase.from('tblAdmissions').select('*').eq('lngStudentID', student.lngStudentID).maybeSingle()
+        );
+        const verified = await isApplicantEmailVerified(application, principal.userId);
+        if (!verified) {
+          throw new HttpError(403, 'Please verify your email address first before changing your username and password.');
+        }
+      }
+
       if (!trimmedUsername && !newPassword) {
-        throw new HttpError(400, 'Provide a new username and/or a new password.');
+        throw new HttpError(400, isEnrolledOrReturning ? 'Provide a new password.' : 'Provide a new username and/or a new password.');
       }
       const updates = {};
       const metaUpdates = {};
 
-      if (trimmedUsername && trimmedUsername.toLowerCase() !== String(student.strUsername || '').trim().toLowerCase()) {
+      if (!isEnrolledOrReturning && trimmedUsername && trimmedUsername.toLowerCase() !== String(student.strUsername || '').trim().toLowerCase()) {
         if (!/^[a-zA-Z0-9._-]{3,32}$/.test(trimmedUsername)) {
           throw new HttpError(400, 'Username must be 3–32 characters and use only letters, numbers, periods, underscores, or hyphens.');
         }
@@ -3037,7 +3109,7 @@ const server = http.createServer(async (req, res) => {
         supabase.from('tblAdmissions').select('*').eq('lngStudentID', principal.student.lngStudentID).maybeSingle()
       );
       if (!application) throw new HttpError(404, 'Application record not found.');
-      const [links, documentRows, emailVerified, temporaryPassword] = await Promise.all([
+      const [links, documentRows, paymentRows, assessment, emailVerified, temporaryPassword] = await Promise.all([
         query(supabase.from('tblLINKStudent_Course').select('lngCourseID').eq('lngStudentID', principal.student.lngStudentID).limit(1)),
         query(
           supabase.from('tblAdmissionDocuments')
@@ -3045,11 +3117,21 @@ const server = http.createServer(async (req, res) => {
             .eq('lngStudentID', principal.student.lngStudentID)
             .order('intSubmissionVersion', { ascending: false })
         ),
+        query(
+          supabase.from('tblPayments')
+            .select('*')
+            .eq('lngStudentID', principal.student.lngStudentID)
+            .order('lngPaymentID', { ascending: false })
+        ),
+        recalculateStudentBalance(principal.student.lngStudentID),
         isApplicantEmailVerified(application, principal.userId),
         getApplicantTemporaryPassword(principal.student, principal.userId)
       ]);
       const course = links[0] ? await one('tblCourseList', 'lngCourseID', links[0].lngCourseID) : null;
-      const documents = await withStudentDocumentUrls(documentRows);
+      const [documents, payments] = await Promise.all([
+        withStudentDocumentUrls(documentRows),
+        withPaymentReceiptUrls(paymentRows)
+      ]);
       const hasCustomPassword = Number(principal.student.ysnMustChangePassword) !== 1 || !temporaryPassword;
       return sendJson(res, 200, {
         application: {
@@ -3065,16 +3147,186 @@ const server = http.createServer(async (req, res) => {
         },
         student: {
           ...cleanStudent(principal.student),
+          curOutstandingBalance: assessment ? assessment.balance : Number(principal.student.curOutstandingBalance || 0),
           strCourseCode: course?.strCourseCode || null,
-          strCourseDescription: course?.strCourseDescription || null
+          strCourseDescription: course?.strCourseDescription || null,
+          curCourseCost: course?.curCourseCost ?? null
         },
+        assessment,
+        payments,
         documents
+      });
+    }
+
+    if (pathname === '/api/applicant/payment-summary' && req.method === 'GET') {
+      const principal = await requireApplicant(req);
+      const studentId = principal.student.lngStudentID;
+      const [assessment, paymentRows] = await Promise.all([
+        recalculateStudentBalance(studentId),
+        query(
+          supabase.from('tblPayments')
+            .select('*')
+            .eq('lngStudentID', studentId)
+            .order('lngPaymentID', { ascending: false })
+        )
+      ]);
+      const payments = await withPaymentReceiptUrls(paymentRows);
+      return sendJson(res, 200, {
+        balance: Number(assessment?.balance || 0),
+        grossAssessment: Number(assessment?.grossAssessment || 0),
+        baseAssessment: Number(assessment?.baseAssessment || assessment?.grossAssessment || 0),
+        verifiedPayments: Number(assessment?.verifiedPayments || 0),
+        payments
+      });
+    }
+
+    if (pathname === '/api/applicant/submit-qr-payment' && req.method === 'POST') {
+      const principal = await requireApplicant(req);
+      const student = principal.student;
+      const { amount, paymentMethod, receiptFileName, receiptDataUrl, referenceNo } = await parseBody(req);
+      const amountValue = Number(amount);
+      if (!Number.isFinite(amountValue) || amountValue <= 0) {
+        throw new HttpError(400, 'Enter a valid payment amount greater than 0.');
+      }
+      const sanitizedRef = String(referenceNo || '')
+        .trim()
+        .replace(/[^A-Za-z0-9-]/g, '')
+        .slice(0, 64);
+      if (sanitizedRef.length < 3) {
+        throw new HttpError(400, 'Enter a valid Reference / Transaction Number (at least 3 alphanumeric or hyphen characters).');
+      }
+      const chosenMethod = PAYMENT_METHODS.has(paymentMethod)
+        ? paymentMethod
+        : 'QR Ph Dynamic (GCash)';
+      const receipt = decodePaymentReceipt(receiptDataUrl, receiptFileName);
+      const safePathRef = sanitizedRef.replace(/[^A-Za-z0-9._-]/g, '_');
+      const qrPayload = `JOI-ACADEMY|STU:${student.strStudentNo}|AMT:${amountValue.toFixed(2)}|REF:${sanitizedRef}`;
+      await ensurePaymentReceiptBucket();
+      const receiptStoragePath = `${student.lngStudentID}/${safePathRef}/${crypto.randomUUID()}-${receipt.safeFileName}`;
+      const { error: uploadError } = await supabase.storage
+        .from(PAYMENT_RECEIPT_BUCKET)
+        .upload(receiptStoragePath, receipt.buffer, {
+          contentType: receipt.contentType,
+          upsert: false
+        });
+      if (uploadError) throw uploadError;
+
+      try {
+        await insertOne('tblPayments', {
+          lngStudentID: student.lngStudentID,
+          strReferenceNo: sanitizedRef,
+          strPaymentMethod: chosenMethod,
+          curAmount: amountValue,
+          strQRPayload: qrPayload,
+          strReceiptFileName: receipt.safeFileName,
+          strReceiptStoragePath: receiptStoragePath,
+          strStatus: 'Pending Verification',
+          strRemarks: 'Submitted via Applicant Status Portal (Online QR Payment)'
+        });
+      } catch (error) {
+        const { error: cleanupError } = await supabase.storage
+          .from(PAYMENT_RECEIPT_BUCKET)
+          .remove([receiptStoragePath]);
+        if (cleanupError) {
+          console.error('Failed to remove applicant receipt after payment record creation failed:', cleanupError);
+        }
+        throw error;
+      }
+
+      await addContact(
+        student.lngStudentID,
+        'Financial / QR Payment Notification',
+        `Applicant submitted Online QR Payment Receipt (${sanitizedRef}) for PHP ${amountValue.toLocaleString('en-PH', { minimumFractionDigits: 2 })}. Queued for Finance verification.`
+      );
+
+      const [assessment, paymentRows] = await Promise.all([
+        recalculateStudentBalance(student.lngStudentID),
+        query(
+          supabase.from('tblPayments')
+            .select('*')
+            .eq('lngStudentID', student.lngStudentID)
+            .order('lngPaymentID', { ascending: false })
+        )
+      ]);
+      const payments = await withPaymentReceiptUrls(paymentRows);
+      return sendJson(res, 201, {
+        message: `Payment receipt (${sanitizedRef}) submitted! Finance will verify your receipt shortly.`,
+        assessment,
+        payments
+      });
+    }
+
+    if (pathname === '/api/applicant/cancel-qr-payment' && req.method === 'POST') {
+      const principal = await requireApplicant(req);
+      const student = principal.student;
+      const { paymentId } = await parseBody(req);
+      const id = Number(paymentId);
+      if (!Number.isSafeInteger(id) || id < 1) {
+        throw new HttpError(400, 'A valid paymentId is required.');
+      }
+      const payment = await one('tblPayments', 'lngPaymentID', id);
+      if (!payment || Number(payment.lngStudentID) !== Number(student.lngStudentID)) {
+        throw new HttpError(404, 'Payment submission not found.');
+      }
+      const statusLower = String(payment.strStatus || '').trim().toLowerCase();
+      if (statusLower.includes('paid') || statusLower.includes('verified') || statusLower.includes('approved')) {
+        throw new HttpError(409, 'Verified payments cannot be cancelled or undone.');
+      }
+      if (!statusLower.includes('pending') && !statusLower.includes('for approval')) {
+        throw new HttpError(409, 'Only pending payment submissions can be undone.');
+      }
+
+      const { error: deleteError } = await supabase
+        .from('tblPayments')
+        .delete()
+        .eq('lngPaymentID', payment.lngPaymentID)
+        .eq('lngStudentID', student.lngStudentID);
+      if (deleteError) throw deleteError;
+
+      if (payment.strReceiptStoragePath) {
+        const { error: storageError } = await supabase.storage
+          .from(PAYMENT_RECEIPT_BUCKET)
+          .remove([payment.strReceiptStoragePath]);
+        if (storageError) {
+          console.error('Failed to remove cancelled applicant receipt from storage:', storageError);
+        }
+      }
+
+      await addContact(
+        student.lngStudentID,
+        'Financial / QR Payment Notification',
+        `Applicant withdrew pending Online QR Payment Receipt (${payment.strReferenceNo}) before Finance verification.`
+      );
+
+      const [assessment, paymentRows] = await Promise.all([
+        recalculateStudentBalance(student.lngStudentID),
+        query(
+          supabase.from('tblPayments')
+            .select('*')
+            .eq('lngStudentID', student.lngStudentID)
+            .order('lngPaymentID', { ascending: false })
+        )
+      ]);
+      const payments = await withPaymentReceiptUrls(paymentRows);
+      return sendJson(res, 200, {
+        message: `Pending payment receipt (${payment.strReferenceNo}) has been undone.`,
+        assessment,
+        payments
       });
     }
 
     if (pathname === '/api/student/change-password' && req.method === 'POST') {
       const principal = await requirePrincipal(req);
-      const { studentId, password } = await parseBody(req);
+      const rawBody = await parseBody(req);
+      const ALLOWED_PW_KEYS = new Set(['studentId', 'password', 'confirmPassword', 'currentPassword']);
+      const disallowedKeys = Object.keys(rawBody || {}).filter((k) => !ALLOWED_PW_KEYS.has(k));
+      if (disallowedKeys.length > 0) {
+        throw new HttpError(
+          403,
+          `Unauthorized profile modification rejected (${disallowedKeys.join(', ')}). Profile details are locked (read-only) for enrolled/returning students (FR-001).`
+        );
+      }
+      const { studentId, password } = rawBody;
       if (principal.type !== 'student' || String(principal.student.lngStudentID) !== String(studentId)) {
         throw new HttpError(403, 'You can only change your own student account password.');
       }
@@ -3623,8 +3875,15 @@ const server = http.createServer(async (req, res) => {
       if (!PAYMENT_METHODS.has(paymentMethod)) {
         throw new HttpError(400, 'Select a supported QR Ph payment method.');
       }
+      const sanitizedRef = String(referenceNo || '')
+        .trim()
+        .replace(/[^A-Za-z0-9-]/g, '')
+        .slice(0, 64);
+      if (sanitizedRef.length < 3) {
+        throw new HttpError(400, 'Enter a valid Reference / Transaction Number (at least 3 alphanumeric or hyphen characters).');
+      }
       const receipt = decodePaymentReceipt(receiptDataUrl, receiptFileName);
-      const reference = referenceNo || `JOI-QR-${new Date().getFullYear()}-${crypto.randomInt(10000, 100000)}`;
+      const reference = sanitizedRef;
       const amountValue = Number(amount);
       const qrPayload = `JOI-ACADEMY|STU:${student.strStudentNo}|AMT:${amountValue.toFixed(2)}|REF:${reference}`;
       await ensurePaymentReceiptBucket();
@@ -3777,6 +4036,14 @@ const server = http.createServer(async (req, res) => {
           dteVerified: new Date().toISOString()
         });
         await recalculateStudentBalance(payment.lngStudentID);
+        await insertOne('tblAuditLog', {
+          strActorName: 'Payment Provider Webhook',
+          strAction: 'QR payment confirmed via webhook',
+          strAffectedTable: 'tblPayments',
+          strAffectedRecord: String(payment.lngPaymentID),
+          jsonNew: { reference, amount, status: 'Paid / Verified' }
+        });
+        await tryAutoConfirmEnrollment(payment.lngStudentID, null, 'PAYMENT_WEBHOOK_VERIFICATION');
       }
       return sendJson(res, 200, { received: true, reference, duplicate: payment.strStatus === 'Paid / Verified' });
     }
@@ -4298,6 +4565,39 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { message: `Student lifecycle status changed to ${status}.` });
     }
 
+    if (pathname === '/api/registrar/set-overload-override' && req.method === 'POST') {
+      const employee = await requireRole(req, ['ADMIN', 'REGISTRAR']);
+      const { studentId, approved, maxUnits, reason = '' } = await parseBody(req);
+      const student = await one('tblStudentInformation', 'lngStudentID', Number(studentId));
+      if (!student) throw new HttpError(404, 'Student not found.');
+      const isApproved = Boolean(approved);
+      const parsedMax = isApproved ? Number(maxUnits || 30) : null;
+      if (isApproved && (!Number.isInteger(parsedMax) || parsedMax < 24 || parsedMax > 33)) {
+        throw new HttpError(400, 'Overload maximum units must be an integer between 24 and 33.');
+      }
+      await updateOne('tblStudentInformation', 'lngStudentID', student.lngStudentID, {
+        ysnOverloadApproved: isApproved ? 1 : 0,
+        intMaxUnitsOverride: parsedMax,
+        dtmLastChanged: new Date().toISOString(),
+        strUpdatedBy: `REGISTRAR_OVERLOAD_${employee.strEmpCode || employee.lngEmpID}`
+      });
+      await insertOne('tblAuditLog', {
+        lngActorEmpID: employee.lngEmpID,
+        strActorName: employee.strEmpName || 'Registrar',
+        strAction: isApproved ? 'Registrar overload override granted (FR-004)' : 'Registrar overload override revoked (FR-004)',
+        strAffectedTable: 'tblStudentInformation',
+        strAffectedRecord: String(student.lngStudentID),
+        jsonNew: { ysnOverloadApproved: isApproved ? 1 : 0, intMaxUnitsOverride: parsedMax, reason }
+      });
+      return sendJson(res, 200, {
+        message: isApproved
+          ? `Overload override granted for ${student.strFirstName} ${student.strLastName} (up to ${parsedMax} units).`
+          : `Overload override revoked for ${student.strFirstName} ${student.strLastName} (restored to 24-unit cap).`,
+        ysnOverloadApproved: isApproved ? 1 : 0,
+        intMaxUnitsOverride: parsedMax
+      });
+    }
+
     if (pathname === '/api/registrar/document-preview' && req.method === 'GET') {
       await requireRole(req, ['ADMIN', 'REGISTRAR']);
       const docId = Number(parsedUrl.searchParams.get('docId'));
@@ -4718,6 +5018,7 @@ const server = http.createServer(async (req, res) => {
           });
         }
       }
+      let autoEnrollment = null;
       if (status === 'Paid / Verified') {
         const studentRecord = await one('tblStudentInformation', 'lngStudentID', payment.lngStudentID);
         const studentLoads = await query(
@@ -4733,20 +5034,29 @@ const server = http.createServer(async (req, res) => {
             strStatus: load.strStatus.startsWith('Conditional') ? 'Conditional (INC Grace Period)' : 'Enrolled'
           });
         }
+        autoEnrollment = await tryAutoConfirmEnrollment(
+          payment.lngStudentID,
+          employee.lngEmpID,
+          'FINANCE_PAYMENT_VERIFICATION'
+        );
       }
       await addContact(
         payment.lngStudentID,
         'Financial / QR Payment Notification',
-        `QR Payment ${payment.strReferenceNo} (PHP ${Number(payment.curAmount).toLocaleString('en-PH', { minimumFractionDigits: 2 })}) marked ${status} by Finance. ${remarks || ''}`,
+        `QR Payment ${payment.strReferenceNo} (PHP ${Number(payment.curAmount).toLocaleString('en-PH', { minimumFractionDigits: 2 })}) marked ${status} by Finance.${autoEnrollment?.transitioned ? ' Student status automatically tagged Officially Enrolled (FR-008).' : ''} ${remarks || ''}`,
         employee.lngEmpID
       );
       return sendJson(res, 200, {
         message: status === 'Paid / Verified'
-          ? 'QR payment marked Paid. Balance and Student Enrollment Tag updated.'
+          ? (autoEnrollment?.transitioned
+            ? 'QR payment verified and student automatically tagged Officially Enrolled (FR-008).'
+            : 'QR payment marked Paid. Balance and Student Enrollment Tag updated.')
           : (status === 'Pending Verification'
             ? 'QR payment marked Pending Verification.'
             : 'QR payment marked Failed so the student can retry.'),
-        balance: assessment?.balance ?? null
+        balance: assessment?.balance ?? null,
+        autoEnrolled: Boolean(autoEnrollment?.transitioned),
+        autoEnrollment
       });
     }
 
@@ -4780,16 +5090,25 @@ const server = http.createServer(async (req, res) => {
           strEnrollmentStatus: Number(assessment?.balance ?? 0) <= 0 ? 'Paid / Cleared' : 'Partial Payment'
         });
       }
+      const autoEnrollment = await tryAutoConfirmEnrollment(
+        student.lngStudentID,
+        employee.lngEmpID,
+        'FINANCE_ONSITE_SETTLEMENT'
+      );
       await addContact(
         student.lngStudentID,
         'Financial / QR Payment Notification',
-        `On-site Cashier settlement ${reference} for PHP ${settleAmount.toLocaleString('en-PH', { minimumFractionDigits: 2 })} recorded by ${employee.strEmpName}.`,
+        `On-site Cashier settlement ${reference} for PHP ${settleAmount.toLocaleString('en-PH', { minimumFractionDigits: 2 })} recorded by ${employee.strEmpName}.${autoEnrollment?.transitioned ? ' Student status automatically tagged Officially Enrolled (FR-008).' : ''}`,
         employee.lngEmpID
       );
       return sendJson(res, 201, {
-        message: `On-site settlement ${reference} (PHP ${settleAmount.toLocaleString('en-PH', { minimumFractionDigits: 2 })}) recorded.`,
+        message: autoEnrollment?.transitioned
+          ? `On-site settlement ${reference} recorded and student automatically tagged Officially Enrolled (FR-008).`
+          : `On-site settlement ${reference} (PHP ${settleAmount.toLocaleString('en-PH', { minimumFractionDigits: 2 })}) recorded.`,
         reference,
-        balance: assessment?.balance ?? 0
+        balance: assessment?.balance ?? 0,
+        autoEnrolled: Boolean(autoEnrollment?.transitioned),
+        autoEnrollment
       });
     }
 
@@ -4804,6 +5123,7 @@ const server = http.createServer(async (req, res) => {
         strAgreementTerms: `${note.strAgreementTerms}${remarks ? ` | Finance remarks: ${remarks}` : ''}`,
         lngLoggedByEmpID: employee.lngEmpID
       });
+      let autoEnrollment = null;
       if (status === 'Approved') {
         const stuRow = await one('tblStudentInformation', 'lngStudentID', note.lngStudentID);
         if (stuRow && stuRow.strLifecycleStatus !== 'Officially Enrolled') {
@@ -4811,14 +5131,34 @@ const server = http.createServer(async (req, res) => {
             strEnrollmentStatus: 'Promissory Note Approved'
           });
         }
+        autoEnrollment = await tryAutoConfirmEnrollment(
+          note.lngStudentID,
+          employee.lngEmpID,
+          'FINANCE_PROMISSORY_APPROVAL'
+        );
       }
       await addContact(
         note.lngStudentID,
         'Promissory Note Agreement (FR-005)',
-        `Promissory Note ${note.strNoteReferenceNo} marked ${status} by Finance.${remarks ? ` Remarks: ${remarks}` : ''}`,
+        `Promissory Note ${note.strNoteReferenceNo} marked ${status} by Finance.${autoEnrollment?.transitioned ? ' Student status automatically tagged Officially Enrolled (FR-008).' : ''}${remarks ? ` Remarks: ${remarks}` : ''}`,
         employee.lngEmpID
       );
-      return sendJson(res, 200, { message: `Promissory Note ${note.strNoteReferenceNo} marked ${status}.` });
+      return sendJson(res, 200, {
+        message: autoEnrollment?.transitioned
+          ? `Promissory Note ${note.strNoteReferenceNo} approved and student automatically tagged Officially Enrolled (FR-008).`
+          : `Promissory Note ${note.strNoteReferenceNo} marked ${status}.`,
+        autoEnrolled: Boolean(autoEnrollment?.transitioned),
+        autoEnrollment
+      });
+    }
+
+    if (pathname === '/api/finance/reconcile-pending-qr' && req.method === 'POST') {
+      await requireRole(req, ['ADMIN', 'FINANCE']);
+      const summary = await reconcilePendingQrPayments();
+      return sendJson(res, 200, {
+        message: `Pending QR reconciliation checked ${summary.checked} transaction(s); ${summary.reconciled} synchronized.`,
+        ...summary
+      });
     }
 
     if (pathname === '/api/class-list' && req.method === 'GET') {
@@ -5552,9 +5892,29 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    if (pathname === '/api/admin/backup' && req.method === 'POST') {
+    if (pathname === '/api/admin/backup' && req.method === 'GET') {
       await requireRole(req, ['ADMIN']);
-      throw new HttpError(501, 'Local SQLite file backups are not available with Supabase. Configure Supabase project backups in the dashboard.');
+      const backups = await query(
+        supabase.from('tblDatabaseBackups').select('*').order('dteCreated', { ascending: false }).limit(50)
+      );
+      return sendJson(res, 200, {
+        schedule: 'Automated Daily (every 24 hours via Supabase pg_cron + server scheduler)',
+        latestBackup: backups[0] || null,
+        backups
+      });
+    }
+
+    if (pathname === '/api/admin/backup' && req.method === 'POST') {
+      const employee = await requireRole(req, ['ADMIN']);
+      const { data, error } = await supabase.rpc('joi_record_daily_backup', {
+        p_trigger_type: 'Manual Admin Snapshot (NFR-008)',
+        p_actor_emp_id: employee.lngEmpID
+      });
+      if (error) throw new HttpError(500, error.message || 'Failed to record database backup snapshot.');
+      return sendJson(res, 201, {
+        message: `Database backup snapshot ${data?.backup?.strBackupFileName || ''} created and logged.`,
+        ...(data || {})
+      });
     }
 
     if (pathname.startsWith('/api/')) {
@@ -5704,6 +6064,113 @@ async function seedExpandedFacultyDirectory() {
   return { created: createdCount, totalSeeded: EXPANDED_FACULTY_SEED.length };
 }
 
+async function ensureDailyBackupSnapshot() {
+  try {
+    const latest = await query(
+      supabase.from('tblDatabaseBackups')
+        .select('lngBackupID,strBackupFileName,dteCreated')
+        .order('dteCreated', { ascending: false })
+        .limit(1)
+    );
+    const lastCreatedMs = latest?.[0]?.dteCreated ? new Date(latest[0].dteCreated).getTime() : 0;
+    const ageMs = Date.now() - lastCreatedMs;
+    if (!lastCreatedMs || ageMs >= 24 * 60 * 60 * 1000) {
+      const { data, error } = await supabase.rpc('joi_record_daily_backup', {
+        p_trigger_type: 'Automated Daily (NFR-008)',
+        p_actor_emp_id: null
+      });
+      if (error) {
+        console.error('[BACKUP] Automated daily backup RPC failed:', error.message || error);
+      } else {
+        console.log(`[BACKUP] Automated daily snapshot logged: ${data?.backup?.strBackupFileName || 'OK'}`);
+      }
+    }
+  } catch (err) {
+    console.error('[BACKUP] Daily backup scheduler error:', err?.message || err);
+  }
+}
+
+async function reconcilePendingQrPayments() {
+  const summary = { checked: 0, reconciled: 0, errors: 0 };
+  try {
+    const pendingPayments = await query(
+      supabase.from('tblPayments')
+        .select('*')
+        .in('strStatus', ['Pending', 'Pending Verification'])
+        .order('dteCreated', { ascending: true })
+        .limit(100)
+    );
+    summary.checked = pendingPayments.length;
+    if (pendingPayments.length === 0) return summary;
+
+    const webhookLogs = await query(
+      supabase.from('tblAuditLog')
+        .select('strAffectedRecord,jsonNew,dtmCreated')
+        .eq('strAffectedTable', 'tblPayments')
+        .ilike('strAction', '%webhook%')
+        .order('dtmCreated', { ascending: false })
+        .limit(200)
+    );
+    const confirmedRefs = new Set(
+      (webhookLogs || [])
+        .filter((log) => String(log?.jsonNew?.status || '') === 'Paid / Verified' && log?.jsonNew?.reference)
+        .map((log) => String(log.jsonNew.reference).trim())
+    );
+
+    const statusApiUrl = process.env.PAYMENT_PROVIDER_STATUS_URL || '';
+    const statusApiKey = process.env.PAYMENT_PROVIDER_API_KEY || '';
+
+    for (const payment of pendingPayments) {
+      try {
+        let providerConfirmed = confirmedRefs.has(String(payment.strReferenceNo || '').trim());
+        if (!providerConfirmed && statusApiUrl) {
+          const checkUrl = `${statusApiUrl.replace(/\/+$/, '')}/${encodeURIComponent(payment.strReferenceNo)}`;
+          const resp = await fetch(checkUrl, {
+            headers: statusApiKey ? { Authorization: `Bearer ${statusApiKey}` } : {}
+          });
+          if (resp.ok) {
+            const payload = await resp.json().catch(() => ({}));
+            const remoteStatus = String(payload.status || '').toUpperCase();
+            if (['PAID', 'VERIFIED', 'SUCCEEDED', 'COMPLETED'].includes(remoteStatus)) {
+              providerConfirmed = true;
+            }
+          }
+        }
+        if (providerConfirmed) {
+          await updateOne('tblPayments', 'lngPaymentID', payment.lngPaymentID, {
+            strStatus: 'Paid / Verified',
+            strRemarks: 'Reconciled automatically by background Pending QR re-check (NFR-005).',
+            dteVerified: new Date().toISOString()
+          });
+          await recalculateStudentBalance(payment.lngStudentID);
+          await tryAutoConfirmEnrollment(payment.lngStudentID, null, 'QR_AUTO_RECHECK_RECONCILIATION');
+          await insertOne('tblAuditLog', {
+            strActorName: 'System QR Reconciler (NFR-005)',
+            strAction: 'Pending QR payment synchronized to Paid / Verified',
+            strAffectedTable: 'tblPayments',
+            strAffectedRecord: String(payment.lngPaymentID),
+            jsonNew: { reference: payment.strReferenceNo, status: 'Paid / Verified' }
+          });
+          summary.reconciled += 1;
+        }
+      } catch (innerErr) {
+        summary.errors += 1;
+        console.error(`[QR-RECONCILE] Failed checking ${payment.strReferenceNo}:`, innerErr?.message || innerErr);
+      }
+    }
+    if (summary.reconciled > 0) {
+      console.log(`[QR-RECONCILE] Synchronized ${summary.reconciled}/${summary.checked} pending QR payment(s).`);
+    }
+  } catch (err) {
+    summary.errors += 1;
+    console.error('[QR-RECONCILE] Background reconciliation failed:', err?.message || err);
+  }
+  return summary;
+}
+
+const DAILY_BACKUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const QR_RECONCILE_INTERVAL_MS = 5 * 60 * 1000;
+
 server.listen(PORT, () => {
   console.log(`J.O.I Academy Supabase API running at http://localhost:${PORT}`);
   if (!isEmailConfigured()) {
@@ -5715,4 +6182,8 @@ server.listen(PORT, () => {
   seedExpandedFacultyDirectory().catch((err) => {
     console.error('[SEED FACULTY] Startup faculty seed failed:', err?.message || err);
   });
+  ensureDailyBackupSnapshot().catch(() => {});
+  reconcilePendingQrPayments().catch(() => {});
+  setInterval(() => { ensureDailyBackupSnapshot().catch(() => {}); }, DAILY_BACKUP_INTERVAL_MS).unref();
+  setInterval(() => { reconcilePendingQrPayments().catch(() => {}); }, QR_RECONCILE_INTERVAL_MS).unref();
 });
