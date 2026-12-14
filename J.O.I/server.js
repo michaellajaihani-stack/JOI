@@ -525,24 +525,39 @@ async function sendEmail(to, subject, html, text = '') {
   }
 
   if (hasResendConfig()) {
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        from: process.env.SMTP_FROM || process.env.EMAIL_FROM,
-        to: [to],
-        reply_to: process.env.EMAIL_REPLY_TO || undefined,
-        subject,
-        html
-      })
-    });
-    if (!response.ok) {
+    const sendViaResend = async (fromAddress) => {
+      const response = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          from: fromAddress,
+          to: [to],
+          reply_to: process.env.EMAIL_REPLY_TO || undefined,
+          subject,
+          html,
+          text: text || undefined
+        })
+      });
       const detail = await response.text().catch(() => '');
-      console.error(`[EMAIL] Resend delivery failed for "${subject}" to ${to}: ${response.status} ${detail}`);
-      throw new HttpError(502, 'The configured email provider could not deliver the notification.');
+      return { ok: response.ok, status: response.status, detail };
+    };
+
+    const primaryFrom = process.env.SMTP_FROM || process.env.EMAIL_FROM || 'Jewel of Intellect Academy <onboarding@resend.dev>';
+    let attempt = await sendViaResend(primaryFrom);
+    if (!attempt.ok && /domain is not verified|verify a domain/i.test(attempt.detail) && !primaryFrom.includes('onboarding@resend.dev')) {
+      console.warn(`[EMAIL] Resend rejected unverified sender "${primaryFrom}"; retrying with onboarding@resend.dev`);
+      attempt = await sendViaResend('Jewel of Intellect Academy <onboarding@resend.dev>');
+    }
+    if (!attempt.ok) {
+      let parsedMsg = '';
+      try {
+        parsedMsg = JSON.parse(attempt.detail)?.message || '';
+      } catch (_) {}
+      console.error(`[EMAIL] Resend delivery failed for "${subject}" to ${to}: ${attempt.status} ${attempt.detail}`);
+      throw new HttpError(502, parsedMsg || 'The configured email provider could not deliver the notification.');
     }
     console.log(`[EMAIL] Delivered "${subject}" to ${to} via Resend`);
     return;
@@ -2496,6 +2511,10 @@ async function forgotPassword(req, res) {
       } catch (err) {
         emailError = err.message || 'Could not send password reset email.';
         console.error(`[AUTH] SMTP/Resend password reset failed for ${normalizedEmail}:`, emailError);
+        if (isLocalhost) {
+          localResetUrl = resetUrl;
+          console.log(`[AUTH] Local password recovery fallback link for ${normalizedEmail}: ${localResetUrl}`);
+        }
       }
     }
   } else {
