@@ -876,6 +876,7 @@
         if (refreshed.studentNo) {
           state.currentUser.studentNo = refreshed.studentNo;
         }
+        persistSessionState();
         res = await makeRequest(state.currentUser.token);
         data = await res.json().catch(() => ({ error: `Server returned HTTP ${res.status}` }));
       }
@@ -6366,6 +6367,7 @@
             </div>
           </div>
           <div class="portal-user-controls">
+            <button type="button" class="btn btn-outline btn-sm" onclick="window.JOIApp.refreshCurrentPortal()" title="Refresh latest updates without signing out">&#x21bb; Refresh</button>
             <button class="btn btn-outline btn-sm" onclick="window.JOIApp.logout()">Sign Out</button>
           </div>
         </div>
@@ -8056,6 +8058,7 @@
             </div>
           </div>
           <div class="portal-user-controls">
+            <button type="button" class="btn btn-outline btn-sm" onclick="window.JOIApp.refreshCurrentPortal()" title="Refresh latest updates without signing out">&#x21bb; Refresh</button>
             <button class="btn btn-outline btn-sm" onclick="window.JOIApp.logout()">Sign Out</button>
           </div>
         </div>
@@ -8479,6 +8482,109 @@
     }
   }
 
+  const SESSION_STORAGE_KEY = 'joi_active_session_v1';
+
+  function persistSessionState() {
+    try {
+      if (!state.currentUser || !state.currentUser.token) return;
+      const payload = {
+        currentUser: state.currentUser,
+        view: state.view,
+        studentTab: state.studentTab,
+        staffTab: state.staffTab,
+        lastRegistrarLifecycleTab: state.lastRegistrarLifecycleTab,
+        savedAt: Date.now()
+      };
+      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(payload));
+    } catch (_) {}
+  }
+
+  function clearPersistedSession() {
+    try {
+      localStorage.removeItem(SESSION_STORAGE_KEY);
+    } catch (_) {}
+  }
+
+  async function refreshCurrentPortal({ silent = false } = {}) {
+    if (!state.currentUser || !state.currentUser.token) return;
+    if (state.portalRefreshing) return;
+    state.portalRefreshing = true;
+    try {
+      if (state.currentUser.userType === 'applicant') {
+        state.applicantStatus = await apiFetch('/api/applicant/status');
+        state.view = 'application-status';
+        render();
+      } else if (state.currentUser.userType === 'student') {
+        if (state.currentUser.mustChangePassword) {
+          state.view = 'student-password-change';
+          render();
+        } else {
+          state.view = 'student-portal';
+          await refreshStudentPortal();
+        }
+      } else {
+        state.view = 'staff-portal';
+        await refreshStaffPortal();
+      }
+      persistSessionState();
+      if (!silent) showToast('Portal data refreshed.', 'success');
+    } catch (err) {
+      if (!silent) showToast(err.message || 'Unable to refresh portal data.', 'error');
+      throw err;
+    } finally {
+      state.portalRefreshing = false;
+    }
+  }
+
+  async function restorePersistedSession() {
+    let saved = null;
+    try {
+      const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+      if (!raw) return false;
+      saved = JSON.parse(raw);
+    } catch (_) {
+      clearPersistedSession();
+      return false;
+    }
+    if (!saved || !saved.currentUser || !saved.currentUser.token) {
+      clearPersistedSession();
+      return false;
+    }
+    // Enforce NFR-007 15-minute idle expiration across browser reloads
+    if (saved.savedAt && (Date.now() - Number(saved.savedAt)) >= IDLE_TIMEOUT_MS) {
+      clearPersistedSession();
+      return false;
+    }
+    state.currentUser = saved.currentUser;
+    if (saved.studentTab) state.studentTab = saved.studentTab;
+    if (saved.staffTab) state.staffTab = saved.staffTab;
+    if (saved.lastRegistrarLifecycleTab) state.lastRegistrarLifecycleTab = saved.lastRegistrarLifecycleTab;
+    const validAuthViews = new Set(['application-status', 'student-password-change', 'student-portal', 'staff-portal']);
+    if (validAuthViews.has(saved.view)) {
+      state.view = saved.view;
+    } else if (saved.currentUser.userType === 'applicant') {
+      state.view = 'application-status';
+    } else if (saved.currentUser.userType === 'student') {
+      state.view = saved.currentUser.mustChangePassword ? 'student-password-change' : 'student-portal';
+    } else {
+      state.view = 'staff-portal';
+    }
+    render();
+    try {
+      await refreshCurrentPortal({ silent: true });
+      return true;
+    } catch (err) {
+      clearPersistedSession();
+      state.currentUser = null;
+      state.studentBundle = null;
+      state.applicantStatus = null;
+      state.staffOverview = null;
+      state.view = 'landing';
+      render();
+      return false;
+    }
+  }
+
   function render() {
     const root = document.getElementById('app-root');
     if (!root) return;
@@ -8510,6 +8616,7 @@
     }
     root.innerHTML = html + renderForgotPasswordModal() + renderSubmissionConfirmationModal() + renderDeanFacultySubjectsModal();
     syncIdleMonitorWithAuth();
+    persistSessionState();
   }
 
   // =========================================================================
@@ -8589,8 +8696,12 @@
         showToast(err.message, 'error');
       }
     },
+    refreshCurrentPortal() {
+      refreshCurrentPortal({ silent: false }).catch(() => {});
+    },
     logout(customMessage) {
       stopIdleMonitor();
+      clearPersistedSession();
       state.currentUser = null;
       state.studentBundle = null;
       state.studentPaymentStatusFilter = 'ALL';
@@ -10327,7 +10438,10 @@
     detectEmailVerificationCallback().then((emailHandled) => {
       if (emailHandled) return;
       return detectPasswordRecoveryCallback().then((recoveryHandled) => {
-        if (!recoveryHandled) render();
+        if (recoveryHandled) return;
+        return restorePersistedSession().then((restored) => {
+          if (!restored) render();
+        });
       });
     });
     loadPublicBootstrap();
