@@ -4,16 +4,37 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const zlib = require('node:zlib');
 const nodemailer = require('nodemailer');
 const { createClient } = require('@supabase/supabase-js');
 const REGISTRATION_CURRICULUM = require('./registration-curriculum.json');
 
 const PORT = Number(process.env.PORT || 3000);
+const HOST = process.env.HOST || '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const SITE_URL = process.env.SITE_URL || `http://localhost:${PORT}`;
+const ALLOWED_ORIGINS = new Set(
+  [
+    SITE_URL,
+    ...String(process.env.ALLOWED_ORIGINS || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+  ]
+    .map((u) => {
+      try {
+        return new URL(u).origin;
+      } catch {
+        return '';
+      }
+    })
+    .filter(Boolean)
+);
+const SKIP_STARTUP_SEEDS = String(process.env.SKIP_STARTUP_SEEDS || '').toLowerCase() === 'true';
+const ENABLE_BACKGROUND_JOBS = String(process.env.ENABLE_BACKGROUND_JOBS || 'true').toLowerCase() !== 'false';
 const PAYMENT_RECEIPT_BUCKET = 'joi-payment-receipts';
 const STUDENT_DOCUMENT_BUCKET = 'joi-student-documents';
 const STUDENT_DOCUMENT_ALLOWED_MIME_TYPES = ['application/pdf', 'image/png', 'image/jpeg'];
@@ -65,12 +86,16 @@ if (!Number.isSafeInteger(MAX_STUDENT_DOCUMENT_BYTES) || MAX_STUDENT_DOCUMENT_BY
   throw new Error('MAX_STUDENT_DOCUMENT_BYTES must be a positive integer.');
 }
 
-const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false }
-});
-const authClient = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false }
-});
+class NoopWebSocket {}
+const supabaseClientOptions = {
+  auth: { autoRefreshToken: false, persistSession: false },
+  ...(typeof globalThis.WebSocket === 'undefined' ? { realtime: { transport: NoopWebSocket } } : {})
+};
+const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, supabaseClientOptions);
+const authClient = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, supabaseClientOptions);
+
+const PUBLIC_COURSES_CACHE_TTL_MS = 60 * 1000;
+let publicCoursesCache = { expiresAt: 0, courses: null };
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -91,12 +116,50 @@ class HttpError extends Error {
   }
 }
 
+function isAllowedOrigin(origin) {
+  if (!origin) return false;
+  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) return true;
+  if (ALLOWED_ORIGINS.has(origin)) return true;
+  return false;
+}
+
+function getCorsHeaders(req) {
+  const origin = req?.headers?.origin;
+  const headers = {
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'SAMEORIGIN',
+    'Referrer-Policy': 'strict-origin-when-cross-origin'
+  };
+  if (origin && isAllowedOrigin(origin)) {
+    headers['Access-Control-Allow-Origin'] = origin;
+    headers['Vary'] = 'Origin, Accept-Encoding';
+  } else {
+    headers['Vary'] = 'Accept-Encoding';
+  }
+  return headers;
+}
+
 function sendJson(res, status, data) {
-  res.writeHead(status, {
+  const payload = Buffer.from(JSON.stringify(data), 'utf8');
+  const baseHeaders = {
+    ...(res._corsHeaders || {}),
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store'
+  };
+  if (res._acceptsGzip && payload.length >= 1024) {
+    const compressed = zlib.gzipSync(payload, { level: 6 });
+    res.writeHead(status, {
+      ...baseHeaders,
+      'Content-Encoding': 'gzip',
+      'Content-Length': compressed.length
+    });
+    return res.end(compressed);
+  }
+  res.writeHead(status, {
+    ...baseHeaders,
+    'Content-Length': payload.length
   });
-  res.end(JSON.stringify(data));
+  res.end(payload);
 }
 
 function decodePaymentReceipt(dataUrl, fileName) {
@@ -297,10 +360,11 @@ function isEmailConfigured() {
 }
 
 function getRequestBaseUrl(req) {
-  const host = req?.headers?.['x-forwarded-host'] || req?.headers?.host;
+  const rawHost = req?.headers?.['x-forwarded-host'] || req?.headers?.host;
+  const host = rawHost ? String(rawHost).split(',')[0].trim() : '';
   if (host) {
     const protoHeader = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
-    const proto = protoHeader || (String(host).startsWith('localhost') || String(host).startsWith('127.0.0.1') ? 'http' : 'https');
+    const proto = protoHeader || (/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host) ? 'http' : 'https');
     return `${proto}://${host}`;
   }
   return SITE_URL.replace(/\/+$/, '');
@@ -2735,20 +2799,55 @@ function staticFilePath(pathname) {
 const server = http.createServer(async (req, res) => {
   const parsedUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = parsedUrl.pathname;
+  res._acceptsGzip = /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
+  res._corsHeaders = getCorsHeaders(req);
 
   try {
     if (req.method === 'OPTIONS') {
       res.writeHead(204, {
+        ...res._corsHeaders,
         'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
         'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-File-Name'
       });
       return res.end();
     }
 
+    if ((pathname === '/healthz' || pathname === '/api/health') && req.method === 'GET') {
+      const baseUrl = getRequestBaseUrl(req);
+      const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(baseUrl);
+      const deep = parsedUrl.searchParams.get('deep') === '1';
+      let dbStatus = 'ready';
+      if (deep) {
+        const { error } = await supabase.from('tblColleges').select('lngCollegeID').limit(1);
+        if (error) {
+          return sendJson(res, 503, {
+            status: 'degraded',
+            service: 'joi-academy-portal',
+            database: 'error',
+            error: error.message
+          });
+        }
+        dbStatus = 'connected';
+      }
+      return sendJson(res, 200, {
+        status: 'ok',
+        service: 'joi-academy-portal',
+        mode: isLocal ? 'localhost' : 'live',
+        origin: baseUrl,
+        database: dbStatus,
+        uptimeSeconds: Math.floor(process.uptime()),
+        timestamp: new Date().toISOString()
+      });
+    }
+
     if (pathname === '/api/public/courses' && req.method === 'GET') {
+      if (publicCoursesCache.courses && Date.now() < publicCoursesCache.expiresAt) {
+        return sendJson(res, 200, { courses: publicCoursesCache.courses });
+      }
       const courses = (await rows('tblCourseList', 'lngCourseID'))
         .filter((course) => APPLICANT_COURSE_CODE_SET.has(String(course.strCourseCode).toUpperCase()))
         .sort((a, b) => APPLICANT_COURSE_CODES.indexOf(a.strCourseCode) - APPLICANT_COURSE_CODES.indexOf(b.strCourseCode));
+      publicCoursesCache = { courses, expiresAt: Date.now() + PUBLIC_COURSES_CACHE_TTL_MS };
       return sendJson(res, 200, { courses });
     }
 
@@ -5920,26 +6019,40 @@ const server = http.createServer(async (req, res) => {
       throw new HttpError(404, 'API endpoint not found.');
     }
 
+    const sendStaticFile = (targetFile) => {
+      const stat = fs.statSync(targetFile);
+      const ext = path.extname(targetFile).toLowerCase();
+      const etag = `W/"${stat.size}-${Math.floor(stat.mtimeMs)}"`;
+      const isTextAsset = ['.html', '.js', '.css', '.json', '.svg'].includes(ext);
+      const cacheControl = isTextAsset ? 'no-cache' : 'public, max-age=86400';
+      const baseHeaders = {
+        ...res._corsHeaders,
+        'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+        'Cache-Control': cacheControl,
+        ETag: etag
+      };
+      if (req.headers['if-none-match'] === etag) {
+        res.writeHead(304, baseHeaders);
+        return res.end();
+      }
+      if (isTextAsset && res._acceptsGzip && stat.size >= 1024) {
+        res.writeHead(200, { ...baseHeaders, 'Content-Encoding': 'gzip' });
+        return fs.createReadStream(targetFile).pipe(zlib.createGzip({ level: 6 })).pipe(res);
+      }
+      res.writeHead(200, { ...baseHeaders, 'Content-Length': stat.size });
+      return fs.createReadStream(targetFile).pipe(res);
+    };
+
     const filePath = staticFilePath(pathname);
     if (!filePath) {
       res.writeHead(403);
       return res.end('Forbidden');
     }
     if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
-      const ext = path.extname(filePath).toLowerCase();
-      const headers = { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' };
-      if (['.html', '.js', '.css'].includes(ext)) {
-        headers['Cache-Control'] = 'no-store';
-      }
-      res.writeHead(200, headers);
-      return fs.createReadStream(filePath).pipe(res);
+      return sendStaticFile(filePath);
     }
     const indexPath = path.join(PUBLIC_DIR, 'index.html');
-    res.writeHead(200, {
-      'Content-Type': MIME_TYPES['.html'],
-      'Cache-Control': 'no-store'
-    });
-    return fs.createReadStream(indexPath).pipe(res);
+    return sendStaticFile(indexPath);
   } catch (error) {
     const status = error instanceof HttpError ? error.status : 500;
     console.error('Supabase API error:', error);
@@ -6170,19 +6283,34 @@ async function reconcilePendingQrPayments() {
 const DAILY_BACKUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const QR_RECONCILE_INTERVAL_MS = 5 * 60 * 1000;
 
-server.listen(PORT, () => {
-  console.log(`J.O.I Academy Supabase API running at http://localhost:${PORT}`);
+server.listen(PORT, HOST, () => {
+  console.log(`J.O.I Academy Supabase API running at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
   if (!isEmailConfigured()) {
     console.warn('[EMAIL] Outbound SMTP is not configured yet. Set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, and SMTP_FROM in .env to deliver real emails.');
   }
-  migrateStudentNumbersToYYYYXXXX().catch((err) => {
-    console.error('[MIGRATION] Student ID YYYYXXXX migration failed on startup:', err?.message || err);
-  });
-  seedExpandedFacultyDirectory().catch((err) => {
-    console.error('[SEED FACULTY] Startup faculty seed failed:', err?.message || err);
-  });
-  ensureDailyBackupSnapshot().catch(() => {});
-  reconcilePendingQrPayments().catch(() => {});
-  setInterval(() => { ensureDailyBackupSnapshot().catch(() => {}); }, DAILY_BACKUP_INTERVAL_MS).unref();
-  setInterval(() => { reconcilePendingQrPayments().catch(() => {}); }, QR_RECONCILE_INTERVAL_MS).unref();
+  if (!SKIP_STARTUP_SEEDS) {
+    migrateStudentNumbersToYYYYXXXX().catch((err) => {
+      console.error('[MIGRATION] Student ID YYYYXXXX migration failed on startup:', err?.message || err);
+    });
+    seedExpandedFacultyDirectory().catch((err) => {
+      console.error('[SEED FACULTY] Startup faculty seed failed:', err?.message || err);
+    });
+  }
+  if (ENABLE_BACKGROUND_JOBS) {
+    ensureDailyBackupSnapshot().catch(() => {});
+    reconcilePendingQrPayments().catch(() => {});
+    setInterval(() => { ensureDailyBackupSnapshot().catch(() => {}); }, DAILY_BACKUP_INTERVAL_MS).unref();
+    setInterval(() => { reconcilePendingQrPayments().catch(() => {}); }, QR_RECONCILE_INTERVAL_MS).unref();
+  }
 });
+
+function gracefulShutdown(signal) {
+  console.log(`[SERVER] Received ${signal}. Closing HTTP server gracefully...`);
+  server.close(() => {
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(0), 5000).unref();
+}
+
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));

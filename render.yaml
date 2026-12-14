@@ -1,0 +1,35 @@
+services:
+  - type: web
+    name: joi-academy-portal
+    runtime: node
+    rootDir: J.O.I
+    plan: free
+    region: singapore
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22.14.0"
+      - key: HOST
+        value: "0.0.0.0"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: SITE_URL
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: EMAIL_VERIFICATION_SECRET
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        value: "Jewel of Intellect Academy <admissions@joiacademy.edu.ph>"
+      - key: SKIP_STARTUP_SEEDS
+        value: "true"
+      - key: ENABLE_BACKGROUND_JOBS
+        value: "true"

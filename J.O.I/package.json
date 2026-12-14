@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "description": "Jewel of Intellect (J.O.I) Academy Centralized Online Enrollment System",
   "main": "server.js",
+  "engines": {
+    "node": ">=20.18.0"
+  },
   "scripts": {
     "start": "node server.js",
     "migrate:sqlite": "node migrate-sqlite-to-supabase.js",

@@ -862,14 +862,14 @@
       }
     });
     let res = await makeRequest(state.currentUser?.token);
-    let data = await res.json();
+    let data = await res.json().catch(() => ({ error: `Server returned HTTP ${res.status}` }));
     if (res.status === 401 && state.currentUser?.refreshToken && url !== '/api/auth/refresh') {
       const refreshResponse = await fetch('/api/auth/refresh', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ refreshToken: state.currentUser.refreshToken })
       });
-      const refreshed = await refreshResponse.json();
+      const refreshed = await refreshResponse.json().catch(() => ({}));
       if (refreshResponse.ok) {
         state.currentUser.token = refreshed.token;
         state.currentUser.refreshToken = refreshed.refreshToken;
@@ -877,7 +877,7 @@
           state.currentUser.studentNo = refreshed.studentNo;
         }
         res = await makeRequest(state.currentUser.token);
-        data = await res.json();
+        data = await res.json().catch(() => ({ error: `Server returned HTTP ${res.status}` }));
       }
     }
     if (!res.ok) {
