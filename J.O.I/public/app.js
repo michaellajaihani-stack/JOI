@@ -3462,12 +3462,6 @@
             <img src="/assets/crest.png" alt="Jewel of Intellect Academy Est. 2006 Crest" class="landing-crest-img" />
           </div>
 
-          <div class="landing-brand-caption">
-            <h1 class="landing-brand-title">Jewel of Intellect Academy</h1>
-            <div class="landing-brand-sub">ESTD 2006 &bull; Online Enrollment Portal</div>
-            <div class="landing-brand-address">121 H.V. Dela Costa Street, Salcedo Village, Barangay Bel-Air, Makati City</div>
-          </div>
-
           <div class="landing-actions-row">
             <button type="button" class="landing-pill-btn" onclick="window.JOIApp.navigate('faculty-auth')">
               Faculty
