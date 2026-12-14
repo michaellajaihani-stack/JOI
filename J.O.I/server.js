@@ -1128,6 +1128,16 @@ const INQUIRY_OFFICE_ACCESS = {
 function parseStudentInquiryEntry(contact, contactTypeName) {
   const details = String(contact?.memContactDetails || '').trim();
   const isInquiryType = String(contactTypeName || '').trim() === 'Student Portal Inquiry & Support';
+  const statusMatch = /^\[Status\s+#(\d+)\s*\|\s*([^|\]]+)\|\s*(Done|Open)\]\s*([\s\S]*)$/i.exec(details);
+  if (statusMatch) {
+    return {
+      kind: 'status',
+      parentContactId: Number(statusMatch[1]),
+      office: statusMatch[2].trim(),
+      status: statusMatch[3].trim().toLowerCase() === 'done' ? 'Done' : 'Open',
+      message: statusMatch[4].trim()
+    };
+  }
   const replyMatch = /^\[Reply\s+#(\d+)\s*\|\s*([^\]]+)\]\s*([\s\S]*)$/i.exec(details);
   if (replyMatch) {
     return {
@@ -1159,11 +1169,25 @@ function buildOfficeInquiries(contacts, contactTypes, studentById, employeeById,
   const typeById = indexBy(contactTypes || [], 'lngContactTypeID');
   const inquiriesById = new Map();
   const repliesByParent = new Map();
+  const statusesByParent = new Map();
 
   for (const contact of (contacts || [])) {
     const typeName = typeById.get(String(contact.lngContactTypeID))?.strContactType || '';
     const parsed = parseStudentInquiryEntry(contact, typeName);
     if (!parsed) continue;
+
+    if (parsed.kind === 'status') {
+      const key = String(parsed.parentContactId);
+      if (!statusesByParent.has(key)) statusesByParent.set(key, []);
+      statusesByParent.get(key).push({
+        lngContactID: contact.lngContactID,
+        status: parsed.status,
+        dteContactDate: contact.dteContactDate,
+        lngEmployeeID: contact.lngEmployeeID,
+        strEmpName: employeeById.get(String(contact.lngEmployeeID))?.strEmpName || 'University Staff'
+      });
+      continue;
+    }
 
     if (parsed.kind === 'reply') {
       const key = String(parsed.parentContactId);
@@ -1194,7 +1218,9 @@ function buildOfficeInquiries(contacts, contactTypes, studentById, employeeById,
       office: parsed.office,
       message: parsed.message,
       dteContactDate: contact.dteContactDate,
-      replies: []
+      replies: [],
+      resolvedAt: null,
+      resolvedBy: null
     });
   }
 
@@ -1202,13 +1228,26 @@ function buildOfficeInquiries(contacts, contactTypes, studentById, employeeById,
     const replies = (repliesByParent.get(id) || []).sort(
       (a, b) => Number(a.lngContactID) - Number(b.lngContactID)
     );
+    const statusEvents = (statusesByParent.get(id) || []).sort(
+      (a, b) => Number(a.lngContactID) - Number(b.lngContactID)
+    );
+    const latestStatus = statusEvents[statusEvents.length - 1] || null;
     inquiry.replies = replies;
-    inquiry.status = replies.length > 0 ? 'Replied' : 'Open';
+    if (latestStatus && latestStatus.status === 'Done') {
+      inquiry.status = 'Done';
+      inquiry.resolvedAt = latestStatus.dteContactDate;
+      inquiry.resolvedBy = latestStatus.strEmpName;
+    } else if (replies.length > 0) {
+      inquiry.status = 'Replied';
+    } else {
+      inquiry.status = 'Open';
+    }
   }
 
+  const rank = { Open: 0, Replied: 1, Done: 2 };
   return [...inquiriesById.values()].sort((a, b) => {
-    const openDiff = Number(a.status !== 'Open') - Number(b.status !== 'Open');
-    return openDiff !== 0 ? openDiff : Number(b.lngContactID) - Number(a.lngContactID);
+    const rDiff = (rank[a.status] ?? 9) - (rank[b.status] ?? 9);
+    return rDiff !== 0 ? rDiff : Number(b.lngContactID) - Number(a.lngContactID);
   });
 }
 
@@ -4239,7 +4278,7 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/staff/reply-inquiry' && req.method === 'POST') {
       const employee = await requireRole(req, ['ADMIN', 'REGISTRAR', 'FINANCE', 'DEAN']);
-      const { contactId, reply } = await parseBody(req);
+      const { contactId, reply, markDone = false } = await parseBody(req);
       const trimmedReply = String(reply || '').trim();
       if (!contactId || !trimmedReply) {
         throw new HttpError(400, 'Please enter a reply message.');
@@ -4262,16 +4301,67 @@ const server = http.createServer(async (req, res) => {
         `[Reply #${parentContact.lngContactID} | ${parsed.office}] ${trimmedReply}`,
         employee.lngEmpID
       );
+      if (markDone) {
+        await addContact(
+          Number(parentContact.lngStudentID),
+          'Student Portal Inquiry & Support',
+          `[Status #${parentContact.lngContactID} | ${parsed.office} | Done] Inquiry marked as Done by ${employee.strEmpName || employee.strAccess}.`,
+          employee.lngEmpID
+        );
+      }
       await insertOne('tblAuditLog', {
         lngActorEmpID: employee.lngEmpID,
         strActorName: employee.strEmpName || employee.strAccess,
-        strAction: `Replied to student inquiry #${parentContact.lngContactID} (${parsed.office})`,
+        strAction: `Replied to student inquiry #${parentContact.lngContactID} (${parsed.office})${markDone ? ' and marked Done' : ''}`,
         strAffectedTable: 'tblContacts',
         strAffectedRecord: String(parentContact.lngContactID),
-        jsonNew: { studentId: parentContact.lngStudentID, office: parsed.office, reply: trimmedReply }
+        jsonNew: { studentId: parentContact.lngStudentID, office: parsed.office, reply: trimmedReply, markDone: Boolean(markDone) }
       });
       return sendJson(res, 201, {
-        message: `Reply sent to student for inquiry #${parentContact.lngContactID}.`
+        message: markDone
+          ? `Reply sent and inquiry #${parentContact.lngContactID} marked as Done.`
+          : `Reply sent to student for inquiry #${parentContact.lngContactID}.`
+      });
+    }
+
+    if (pathname === '/api/staff/update-inquiry-status' && req.method === 'POST') {
+      const employee = await requireRole(req, ['ADMIN', 'REGISTRAR', 'FINANCE', 'DEAN']);
+      const { contactId, status } = await parseBody(req);
+      const normalizedStatus = String(status || '').trim().toLowerCase() === 'done'
+        ? 'Done'
+        : (String(status || '').trim().toLowerCase() === 'open' ? 'Open' : '');
+      if (!contactId || !normalizedStatus) {
+        throw new HttpError(400, 'Specify a valid inquiry ID and status (Done or Open).');
+      }
+      const parentContact = await one('tblContacts', 'lngContactID', Number(contactId));
+      if (!parentContact) throw new HttpError(404, 'Student inquiry not found.');
+      const contactTypes = await rows('tblContactType', 'lngContactTypeID');
+      const typeName = contactTypes.find((t) => Number(t.lngContactTypeID) === Number(parentContact.lngContactTypeID))?.strContactType || '';
+      const parsed = parseStudentInquiryEntry(parentContact, typeName);
+      if (!parsed || parsed.kind !== 'inquiry') {
+        throw new HttpError(400, 'The selected record is not a student inquiry.');
+      }
+      const allowedRoles = INQUIRY_OFFICE_ACCESS[parsed.office] || ['ADMIN', 'REGISTRAR'];
+      if (!allowedRoles.includes(employee.strAccess)) {
+        throw new HttpError(403, `Your office (${employee.strAccess}) cannot update inquiries routed to ${parsed.office}.`);
+      }
+      await addContact(
+        Number(parentContact.lngStudentID),
+        'Student Portal Inquiry & Support',
+        `[Status #${parentContact.lngContactID} | ${parsed.office} | ${normalizedStatus}] Inquiry marked as ${normalizedStatus} by ${employee.strEmpName || employee.strAccess}.`,
+        employee.lngEmpID
+      );
+      await insertOne('tblAuditLog', {
+        lngActorEmpID: employee.lngEmpID,
+        strActorName: employee.strEmpName || employee.strAccess,
+        strAction: `Marked student inquiry #${parentContact.lngContactID} as ${normalizedStatus}`,
+        strAffectedTable: 'tblContacts',
+        strAffectedRecord: String(parentContact.lngContactID),
+        jsonNew: { studentId: parentContact.lngStudentID, office: parsed.office, status: normalizedStatus }
+      });
+      return sendJson(res, 200, {
+        message: `Inquiry #${parentContact.lngContactID} marked as ${normalizedStatus}.`,
+        status: normalizedStatus
       });
     }
 

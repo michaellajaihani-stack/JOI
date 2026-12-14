@@ -6367,13 +6367,27 @@
           const allContacts = b.contacts || [];
           const inquiryList = [];
           const repliesByParent = new Map();
+          const statusesByParent = new Map();
           for (const c of allContacts) {
             const details = String(c.memContactDetails || '').trim();
+            const statusMatch = /^\[Status\s+#(\d+)\s*\|\s*([^|\]]+)\|\s*(Done|Open)\]\s*([\s\S]*)$/i.exec(details);
+            if (statusMatch) {
+              const pid = String(statusMatch[1]);
+              if (!statusesByParent.has(pid)) statusesByParent.set(pid, []);
+              statusesByParent.get(pid).push({
+                id: Number(c.lngContactID),
+                status: statusMatch[3].trim().toLowerCase() === 'done' ? 'Done' : 'Open',
+                date: c.dteContactDate,
+                staff: c.strEmpName || 'University Staff'
+              });
+              continue;
+            }
             const replyMatch = /^\[Reply\s+#(\d+)\s*\|\s*([^\]]+)\]\s*([\s\S]*)$/i.exec(details);
             if (replyMatch) {
               const pid = String(replyMatch[1]);
               if (!repliesByParent.has(pid)) repliesByParent.set(pid, []);
               repliesByParent.get(pid).push({
+                id: Number(c.lngContactID),
                 office: replyMatch[2].trim(),
                 message: replyMatch[3].trim(),
                 date: c.dteContactDate,
@@ -6396,17 +6410,21 @@
             <div class="panel-card" style="margin-top:18px;">
               <div class="panel-header">
                 <h3>My Inquiry History &amp; Office Replies</h3>
-                <span class="badge badge-navy">${inquiryList.length} Inquiry${inquiryList.length === 1 ? '' : 'ies'}</span>
+                <span class="badge badge-navy">${inquiryList.length} Inquir${inquiryList.length === 1 ? 'y' : 'ies'}</span>
               </div>
               <div class="panel-body">
                 ${inquiryList.length === 0
                   ? '<p style="color:#64748b;margin:0;">You have not submitted any inquiries yet. Use the form above to message a university office.</p>'
                   : inquiryList.map((inq) => {
-                      const replies = (repliesByParent.get(String(inq.id)) || []).slice().reverse();
-                      const statusCls = replies.length > 0 ? 'badge-success' : 'badge-warning';
-                      const statusText = replies.length > 0 ? 'Replied' : 'Open / Awaiting Reply';
+                      const replies = (repliesByParent.get(String(inq.id)) || []).slice().sort((a, bItem) => a.id - bItem.id);
+                      const statusEvents = (statusesByParent.get(String(inq.id)) || []).slice().sort((a, bItem) => a.id - bItem.id);
+                      const latestStatus = statusEvents[statusEvents.length - 1] || null;
+                      const isDone = latestStatus && latestStatus.status === 'Done';
+                      const statusCls = isDone ? 'badge-success' : (replies.length > 0 ? 'badge-info' : 'badge-warning');
+                      const statusText = isDone ? 'Done / Resolved' : (replies.length > 0 ? 'Replied' : 'Open / Awaiting Reply');
+                      const borderColor = isDone ? '#157347' : (replies.length > 0 ? '#102A4C' : '#C9A227');
                       return `
-                        <div style="border:1px solid #cbd5e1;border-left:4px solid ${replies.length ? '#157347' : '#C9A227'};border-radius:8px;padding:12px 14px;margin-bottom:12px;background:#f8fafc;">
+                        <div style="border:1px solid #cbd5e1;border-left:4px solid ${borderColor};border-radius:8px;padding:12px 14px;margin-bottom:12px;background:#f8fafc;">
                           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
                             <div>
                               <span class="badge badge-info">${escapeHtml(inq.office)}</span>
@@ -6415,6 +6433,11 @@
                             <span class="badge ${statusCls}">${statusText}</span>
                           </div>
                           <div style="font-size:13.5px;color:#0f172a;white-space:pre-wrap;">${escapeHtml(inq.message)}</div>
+                          ${isDone ? `
+                            <div style="margin-top:8px;font-size:12px;font-weight:600;color:#157347;">
+                              &#10003; Marked Done by ${escapeHtml(latestStatus.staff)} &bull; ${escapeHtml(formatSubmittedDate(latestStatus.date))}
+                            </div>
+                          ` : ''}
                           ${replies.length > 0 ? `
                             <div style="margin-top:10px;padding-top:10px;border-top:1px dashed #cbd5e1;display:flex;flex-direction:column;gap:8px;">
                               ${replies.map((r) => `
@@ -8014,6 +8037,7 @@
       });
       const openCount = allInquiries.filter((i) => i.status === 'Open').length;
       const repliedCount = allInquiries.filter((i) => i.status === 'Replied').length;
+      const doneCount = allInquiries.filter((i) => i.status === 'Done').length;
       const officeOptions = [...new Set(allInquiries.map((i) => i.office))];
 
       content = `
@@ -8028,7 +8052,11 @@
           </div>
           <div class="kpi-card">
             <div class="kpi-label">Replied</div>
-            <div class="kpi-value" style="color:var(--joi-success);">${repliedCount}</div>
+            <div class="kpi-value" style="color:var(--joi-navy);">${repliedCount}</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Done / Resolved</div>
+            <div class="kpi-value" style="color:var(--joi-success);">${doneCount}</div>
           </div>
         </div>
 
@@ -8037,7 +8065,7 @@
             <div>
               <h3>Centralized Student Inquiries Inbox</h3>
               <p style="margin:2px 0 0;font-size:12.5px;color:#64748b;">
-                Showing inquiries routed to your office (${escapeHtml(u.role)}). Reply directly to notify the student in their portal.
+                Showing inquiries routed to your office (${escapeHtml(u.role)}). Replies and Done status updates reflect immediately in the student's portal.
               </p>
             </div>
             <span class="badge badge-navy">${filteredInquiries.length} Shown</span>
@@ -8057,6 +8085,7 @@
                 <option value="ALL" ${flt.status === 'ALL' ? 'selected' : ''}>All Statuses</option>
                 <option value="Open" ${flt.status === 'Open' ? 'selected' : ''}>Open (${openCount})</option>
                 <option value="Replied" ${flt.status === 'Replied' ? 'selected' : ''}>Replied (${repliedCount})</option>
+                <option value="Done" ${flt.status === 'Done' ? 'selected' : ''}>Done (${doneCount})</option>
               </select>
             </div>
 
@@ -8064,8 +8093,12 @@
               <div style="text-align:center;color:#64748b;padding:28px 16px;background:#f8fafc;border-radius:8px;border:1px dashed #cbd5e1;">
                 No student inquiries match the current filter.
               </div>
-            ` : filteredInquiries.map((inq) => `
-              <div style="border:1px solid #cbd5e1;border-left:4px solid ${inq.status === 'Replied' ? '#157347' : '#C9A227'};border-radius:10px;padding:14px 16px;margin-bottom:14px;background:#ffffff;">
+            ` : filteredInquiries.map((inq) => {
+              const isDone = inq.status === 'Done';
+              const statusCls = isDone ? 'badge-success' : (inq.status === 'Replied' ? 'badge-info' : 'badge-warning');
+              const borderColor = isDone ? '#157347' : (inq.status === 'Replied' ? '#102A4C' : '#C9A227');
+              return `
+              <div style="border:1px solid #cbd5e1;border-left:4px solid ${borderColor};border-radius:10px;padding:14px 16px;margin-bottom:14px;background:#ffffff;">
                 <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
                   <div>
                     <strong style="font-size:14.5px;color:var(--joi-navy-dark);">${escapeHtml(inq.strFirstName)} ${escapeHtml(inq.strLastName)}</strong>
@@ -8074,12 +8107,22 @@
                   </div>
                   <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                     <span class="badge badge-info">${escapeHtml(inq.office)}</span>
-                    <span class="badge ${inq.status === 'Replied' ? 'badge-success' : 'badge-warning'}">${escapeHtml(inq.status)}</span>
+                    <span class="badge ${statusCls}">${isDone ? 'Done / Resolved' : escapeHtml(inq.status)}</span>
                     <small style="color:#64748b;">#${inq.lngContactID} &bull; ${escapeHtml(formatSubmittedDate(inq.dteContactDate))}</small>
+                    ${isDone
+                      ? `<button type="button" class="btn btn-outline btn-sm" onclick="window.JOIApp.staffSetInquiryStatus(${inq.lngContactID}, 'Open')">Reopen</button>`
+                      : `<button type="button" class="btn btn-success btn-sm" onclick="window.JOIApp.staffSetInquiryStatus(${inq.lngContactID}, 'Done')">&#10003; Mark Done</button>`
+                    }
                   </div>
                 </div>
 
                 <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;font-size:13.5px;color:#0f172a;white-space:pre-wrap;">${escapeHtml(inq.message)}</div>
+
+                ${isDone && inq.resolvedBy ? `
+                  <div style="margin-top:8px;font-size:12px;font-weight:600;color:#157347;">
+                    &#10003; Marked Done by ${escapeHtml(inq.resolvedBy)} &bull; ${escapeHtml(formatSubmittedDate(inq.resolvedAt))}
+                  </div>
+                ` : ''}
 
                 ${(inq.replies || []).length > 0 ? `
                   <div style="margin-top:10px;display:flex;flex-direction:column;gap:6px;">
@@ -8097,10 +8140,12 @@
                 <div style="margin-top:10px;display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;">
                   <textarea id="staff-inq-reply-${inq.lngContactID}" rows="2" placeholder="Write your official office response to this student..."
                     style="flex:1;min-width:240px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:6px;font-family:inherit;font-size:13px;"></textarea>
-                  <button type="button" class="btn btn-primary btn-sm" onclick="window.JOIApp.staffReplyInquiry(${inq.lngContactID})">Send Reply</button>
+                  <button type="button" class="btn btn-primary btn-sm" onclick="window.JOIApp.staffReplyInquiry(${inq.lngContactID}, false)">Send Reply</button>
+                  ${!isDone ? `<button type="button" class="btn btn-gold btn-sm" onclick="window.JOIApp.staffReplyInquiry(${inq.lngContactID}, true)">Reply &amp; Mark Done</button>` : ''}
                 </div>
               </div>
-            `).join('')}
+              `;
+            }).join('')}
           </div>
         </div>
       `;
@@ -8254,6 +8299,13 @@
             const lifecycleTabIds = new Set(REGISTRAR_LIFECYCLE_TABS.map((t) => t.id));
             const hasLifecycleTabs = tabs.some((t) => lifecycleTabIds.has(t.id));
             const managementTabs = tabs.filter((t) => !lifecycleTabIds.has(t.id));
+            const openInquiryCount = (ov.inquiries || []).filter((i) => i.status === 'Open').length;
+            const renderTabLabel = (t) => {
+              const badge = t.id === 'office-inquiries' && openInquiryCount > 0
+                ? `<span class="tab-count-pill">${openInquiryCount}</span>`
+                : '';
+              return `<span>${escapeHtml(t.label)}</span>${badge}`;
+            };
             if (hasLifecycleTabs && managementTabs.length) {
               const isStudentRecordsActive = lifecycleTabIds.has(state.staffTab);
               const studentRecordsTarget = state.lastRegistrarLifecycleTab || 'registrar-official';
@@ -8264,7 +8316,7 @@
                   </button>
                   ${managementTabs.map((t) => `
                     <button class="portal-tab-btn ${state.staffTab === t.id ? 'active' : ''}" onclick="window.JOIApp.setStaffTab('${t.id}')">
-                      ${escapeHtml(t.label)}
+                      ${renderTabLabel(t)}
                     </button>
                   `).join('')}
                 </div>
@@ -8274,7 +8326,7 @@
               <div class="portal-tabs">
                 ${tabs.map((t) => `
                   <button class="portal-tab-btn ${state.staffTab === t.id ? 'active' : ''}" onclick="window.JOIApp.setStaffTab('${t.id}')">
-                    ${escapeHtml(t.label)}
+                    ${renderTabLabel(t)}
                   </button>
                 `).join('')}
               </div>
@@ -8889,7 +8941,7 @@
       state.officeInquiriesFilter[key] = value;
       render();
     },
-    async staffReplyInquiry(contactId) {
+    async staffReplyInquiry(contactId, markDone = false) {
       const textarea = document.getElementById(`staff-inq-reply-${contactId}`);
       const reply = String(textarea?.value || '').trim();
       if (!reply) {
@@ -8899,9 +8951,21 @@
       try {
         const res = await apiFetch('/api/staff/reply-inquiry', {
           method: 'POST',
-          body: JSON.stringify({ contactId: Number(contactId), reply })
+          body: JSON.stringify({ contactId: Number(contactId), reply, markDone: Boolean(markDone) })
         });
         showToast(res.message || 'Reply sent to student.', 'success');
+        await refreshStaffPortal();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    },
+    async staffSetInquiryStatus(contactId, status) {
+      try {
+        const res = await apiFetch('/api/staff/update-inquiry-status', {
+          method: 'POST',
+          body: JSON.stringify({ contactId: Number(contactId), status })
+        });
+        showToast(res.message || `Inquiry marked as ${status}.`, 'success');
         await refreshStaffPortal();
       } catch (err) {
         showToast(err.message, 'error');
