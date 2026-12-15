@@ -1609,10 +1609,13 @@
     }
   }
 
-  async function refreshStaffPortal() {
+  async function refreshStaffPortal({ preserveProfile = false, skipRender = false } = {}) {
     state.staffOverview = await apiFetch('/api/staff/overview');
     const activeLifecycleTab = REGISTRAR_LIFECYCLE_TABS.find((tab) => tab.id === state.staffTab);
-    if (activeLifecycleTab) await loadRegistrarPage(activeLifecycleTab.status);
+    if (activeLifecycleTab) {
+      const currentPage = preserveProfile ? (state.registrarPage?.page || 1) : 1;
+      await loadRegistrarPage(activeLifecycleTab.status, currentPage, { preserveProfile });
+    }
     if (state.staffTab === 'faculty-class-list' || state.staffTab === 'dean-class-list') {
       ensureMasterClassListSelection();
       if (state.masterClassList.sectionId) {
@@ -1620,7 +1623,7 @@
         return;
       }
     }
-    render();
+    if (!skipRender) render();
   }
 
   function getMasterClassListFilteredSections() {
@@ -3482,7 +3485,7 @@
     `;
   }
 
-  async function loadRegistrarPage(status, page = 1) {
+  async function loadRegistrarPage(status, page = 1, { preserveProfile = false } = {}) {
     const filters = state.registrarFilters;
     const params = new URLSearchParams({ status, page: String(page), pageSize: '25' });
     for (const [key, value] of Object.entries({
@@ -3495,8 +3498,12 @@
     })) {
       if (value) params.set(key, value);
     }
-    state.registrarPage = await apiFetch(`/api/registrar/students?${params.toString()}`);
-    state.registrarProfile = null;
+    const fetchedPage = await apiFetch(`/api/registrar/students?${params.toString()}`);
+    if (fetchedPage && Array.isArray(fetchedPage.records) && fetchedPage.records.length === 0 && page > 1) {
+      return loadRegistrarPage(status, page - 1, { preserveProfile });
+    }
+    state.registrarPage = fetchedPage;
+    if (!preserveProfile) state.registrarProfile = null;
   }
 
   // =========================================================================
@@ -10145,11 +10152,14 @@
         if (state.registrarDocumentPreview?.lngDocID === Number(docId)) {
           state.registrarDocumentPreview = null;
         }
-        await refreshStaffPortal();
-        if (studentId) {
-          state.registrarProfile = await apiFetch(`/api/registrar/student-profile?studentId=${encodeURIComponent(studentId)}`);
-          render();
+        const [, refreshedProfile] = await Promise.all([
+          refreshStaffPortal({ preserveProfile: true, skipRender: true }),
+          studentId ? apiFetch(`/api/registrar/student-profile?studentId=${encodeURIComponent(studentId)}`) : Promise.resolve(null)
+        ]);
+        if (refreshedProfile) {
+          state.registrarProfile = refreshedProfile;
         }
+        render();
         showToast(res.message, 'success');
       } catch (err) {
         showToast(err.message, 'error');

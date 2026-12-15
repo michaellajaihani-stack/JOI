@@ -986,7 +986,223 @@ async function getStudentFullBundle(studentId) {
   };
 }
 
+function getRequiredAdmissionDocumentCategories(applicantClassification) {
+  // Base required admission documents across all applicant classifications.
+  // Structured as a helper so classification-specific document rules stay centralized.
+  const required = [...DOCUMENT_CATEGORIES.entries()];
+  const normalized = String(applicantClassification || '').trim().toLowerCase();
+  if (normalized === 'transferee') {
+    // All currently configured DOCUMENT_CATEGORIES apply to Transferees as well.
+    return required;
+  }
+  return required;
+}
+
+async function checkAllRequiredAdmissionDocumentsApproved(studentId, applicantClassification = '') {
+  const requiredCategories = getRequiredAdmissionDocumentCategories(applicantClassification);
+  const documents = await query(
+    supabase.from('tblAdmissionDocuments')
+      .select('lngDocID,strDocumentCategory,strStatus,strStoragePath,intSubmissionVersion')
+      .eq('lngStudentID', Number(studentId))
+  );
+  const missingCategories = [];
+  let approvedCount = 0;
+  for (const [category, label] of requiredCategories) {
+    const latest = (documents || [])
+      .filter((doc) => doc.strDocumentCategory === category && doc.strStoragePath)
+      .sort((a, b) => {
+        const verDiff = Number(b.intSubmissionVersion || 0) - Number(a.intSubmissionVersion || 0);
+        if (verDiff !== 0) return verDiff;
+        return Number(b.lngDocID || 0) - Number(a.lngDocID || 0);
+      })[0];
+    if (latest && latest.strStatus === 'Approved') {
+      approvedCount += 1;
+    } else {
+      missingCategories.push({ category, label, status: latest ? latest.strStatus : 'Not Submitted' });
+    }
+  }
+  return {
+    allApproved: requiredCategories.length > 0 && missingCategories.length === 0,
+    requiredCount: requiredCategories.length,
+    approvedCount,
+    missingCategories
+  };
+}
+
+async function tryAutoPromoteApplicantToUnofficiallyEnrolled(studentId, employee) {
+  const student = await one('tblStudentInformation', 'lngStudentID', Number(studentId));
+  if (!student) {
+    return { transitioned: false, reason: 'Student record not found.' };
+  }
+
+  const eligibleFromStatuses = ['Pending Application', 'Returned for Correction'];
+  if (!eligibleFromStatuses.includes(student.strLifecycleStatus)) {
+    return {
+      transitioned: false,
+      alreadyEnrolled: ['Unofficially Enrolled', 'Officially Enrolled'].includes(student.strLifecycleStatus),
+      lifecycleStatus: student.strLifecycleStatus
+    };
+  }
+
+  const docCheck = await checkAllRequiredAdmissionDocumentsApproved(
+    student.lngStudentID,
+    student.strApplicantClassification
+  );
+  if (!docCheck.allApproved) {
+    return { transitioned: false, ...docCheck, lifecycleStatus: student.strLifecycleStatus };
+  }
+
+  const application = await query(
+    supabase.from('tblAdmissions')
+      .select('*')
+      .eq('lngStudentID', student.lngStudentID)
+      .order('lngApplicationID', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+  );
+
+  const previousStatus = student.strLifecycleStatus;
+  const transitionReason = 'All required admission documents verified and approved by Registrar';
+  const nowIso = new Date().toISOString();
+
+  // Ensure official 8-digit YYYYXXXX Student ID
+  let officialStudentNo;
+  if (isStandardStudentNo(student.strStudentNo)) {
+    officialStudentNo = String(student.strStudentNo).trim();
+  } else {
+    officialStudentNo = await generateNextStudentNo(new Date().getFullYear());
+  }
+
+  // Ensure the student's portal account is provisioned and active
+  let authUserId = student.authUserId || application?.authApplicantUserID || null;
+  let authEmail = student.strAuthEmail || String(student['hypE-mailAddress'] || '').trim().toLowerCase() || null;
+  let provisionedNewAuth = false;
+  let generatedTempPassword = null;
+  const recipient = String(student['hypE-mailAddress'] || '').trim();
+
+  if (!authUserId) {
+    const domain = String(process.env.AUTH_LOGIN_DOMAIN || 'student.joiacademy.edu.ph').trim().toLowerCase();
+    const createEmail = /^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain)
+      ? `student-${student.lngStudentID}@${domain}`
+      : (recipient || `student-${student.lngStudentID}@student.joiacademy.edu.ph`);
+    generatedTempPassword = `${crypto.randomBytes(18).toString('base64url')}!A9`;
+    const { data: officialAuth, error: createError } = await supabase.auth.admin.createUser({
+      email: createEmail,
+      password: generatedTempPassword,
+      email_confirm: true,
+      user_metadata: {
+        role: 'student',
+        student_id: student.lngStudentID,
+        student_no: officialStudentNo,
+        contact_email: recipient || createEmail
+      }
+    });
+    if (createError || !officialAuth?.user) {
+      throw new HttpError(500, createError?.message || 'Could not provision the official student portal account.');
+    }
+    authUserId = officialAuth.user.id;
+    authEmail = createEmail;
+    provisionedNewAuth = true;
+  } else {
+    try {
+      await syncAuthUserStudentNoMetadata(authUserId, officialStudentNo);
+    } catch (syncErr) {
+      console.error('[AUTO-PROMOTION] Failed to sync student_no metadata:', syncErr?.message || syncErr);
+    }
+  }
+
+  // Atomic conditional update so concurrent approvals never duplicate the transition
+  const updatedStudent = await query(
+    supabase.from('tblStudentInformation')
+      .update({
+        authUserId,
+        strAuthEmail: authEmail,
+        strStudentNo: officialStudentNo,
+        strStudentType: 'Returning',
+        strApplicationStatus: 'Approved',
+        strEnrollmentStatus: 'Pre-Registered',
+        strLifecycleStatus: 'Unofficially Enrolled',
+        strLifecycleReason: transitionReason,
+        ysnMustChangePassword: provisionedNewAuth ? 1 : (student.ysnMustChangePassword ?? 0),
+        dtmLifecycleChanged: nowIso,
+        dtmLastChanged: nowIso,
+        strUpdatedBy: 'REGISTRAR_AUTO_DOC_APPROVAL'
+      })
+      .eq('lngStudentID', student.lngStudentID)
+      .in('strLifecycleStatus', eligibleFromStatuses)
+      .select('*')
+      .maybeSingle()
+  );
+
+  if (!updatedStudent) {
+    // Another concurrent request already transitioned this applicant
+    if (provisionedNewAuth && authUserId) {
+      await supabase.auth.admin.deleteUser(authUserId).catch(() => {});
+    }
+    return { transitioned: false, alreadyEnrolled: true, lifecycleStatus: 'Unofficially Enrolled' };
+  }
+
+  if (application) {
+    await updateOne('tblAdmissions', 'lngApplicationID', application.lngApplicationID, {
+      strAdmissionStatus: 'Approved',
+      strRegistrarRemarks: transitionReason,
+      jsonCorrectionRequirements: [],
+      lngReviewedByEmpID: employee.lngEmpID,
+      dtmReviewed: nowIso,
+      authTransitionUserID: application.authTransitionUserID || authUserId,
+      dtmTransitionCompleted: application.dtmTransitionCompleted || nowIso
+    });
+  }
+
+  await insertOne('tblStudentLifecycleHistory', {
+    lngStudentID: student.lngStudentID,
+    strFromStatus: previousStatus,
+    strToStatus: 'Unofficially Enrolled',
+    strReason: transitionReason,
+    lngActorEmpID: employee.lngEmpID
+  });
+
+  await insertOne('tblAuditLog', {
+    lngActorEmpID: employee.lngEmpID,
+    strActorName: employee.strEmpName || 'Registrar',
+    strAction: 'Auto-promoted applicant to Unofficially Enrolled upon full document approval',
+    strAffectedTable: 'tblStudentInformation',
+    strAffectedRecord: String(student.lngStudentID),
+    jsonPrevious: {
+      lifecycleStatus: previousStatus,
+      admissionStatus: application?.strAdmissionStatus || null
+    },
+    jsonNew: {
+      lifecycleStatus: 'Unofficially Enrolled',
+      admissionStatus: 'Approved',
+      studentNo: officialStudentNo,
+      reason: transitionReason
+    }
+  });
+
+  if (recipient && isEmailConfigured()) {
+    const html = provisionedNewAuth && generatedTempPassword
+      ? `<p>Hello ${escapeHtmlText(`${student.strFirstName} ${student.strLastName}`)},</p><p>All of your required admission documents have been verified and approved by the Registrar. Your Student ID is <strong>${escapeHtmlText(officialStudentNo)}</strong> and your status is now <strong>Unofficially Enrolled</strong>.</p><p>Your temporary password is <strong>${escapeHtmlText(generatedTempPassword)}</strong>. Sign in through Student Access using your Student ID to complete Pre-Registration and Finance clearance.</p>`
+      : `<p>Hello ${escapeHtmlText(`${student.strFirstName} ${student.strLastName}`)},</p><p>All of your required admission documents have been verified and approved by the Registrar. Your application is now <strong>Approved</strong> and your lifecycle status is <strong>Unofficially Enrolled</strong>.</p><p>Sign in through Student Access using your Student ID (<strong>${escapeHtmlText(officialStudentNo)}</strong>) to proceed with Pre-Registration and Finance clearance.</p>`;
+    try {
+      await sendEmail(recipient, 'JOI Academy — Admission Documents Approved (Unofficially Enrolled)', html);
+    } catch (emailErr) {
+      console.error('[AUTO-PROMOTION] Notification email failed (non-blocking):', emailErr?.message || emailErr);
+    }
+  }
+
+  return {
+    transitioned: true,
+    fromStatus: previousStatus,
+    toStatus: 'Unofficially Enrolled',
+    admissionStatus: 'Approved',
+    studentNo: officialStudentNo,
+    reason: transitionReason
+  };
+}
+
 async function getEnrollmentRequirements(student) {
+  const requiredCategories = getRequiredAdmissionDocumentCategories(student.strApplicantClassification);
   const [documents, loads, approvedNotes, verifiedPayments] = await Promise.all([
     query(
       supabase.from('tblAdmissionDocuments')
@@ -1013,7 +1229,7 @@ async function getEnrollmentRequirements(student) {
     )
   ]);
   const requirements = [];
-  for (const [category, label] of DOCUMENT_CATEGORIES) {
+  for (const [category, label] of requiredCategories) {
     const latest = documents
       .filter((document) => document.strDocumentCategory === category && document.strStoragePath)
       .sort((a, b) => Number(b.intSubmissionVersion || 0) - Number(a.intSubmissionVersion || 0))[0];
@@ -4805,11 +5021,15 @@ const server = http.createServer(async (req, res) => {
       const { applicationId, decision, remarks = '', corrections = [], temporaryPassword } = await parseBody(req);
       const application = await one('tblAdmissions', 'lngApplicationID', Number(applicationId));
       if (!application) throw new HttpError(404, 'Application not found.');
+      const student = await one('tblStudentInformation', 'lngStudentID', application.lngStudentID);
+      if (!student) throw new HttpError(404, 'Student record not found.');
+      if (['Unofficially Enrolled', 'Officially Enrolled'].includes(student.strLifecycleStatus)) {
+        throw new HttpError(409, `This student is already ${student.strLifecycleStatus} and does not require duplicate admission approval.`);
+      }
       if (!['Pending', 'Correction Required'].includes(application.strAdmissionStatus)) {
         throw new HttpError(409, 'This application is no longer awaiting Registrar review.');
       }
-      const student = await one('tblStudentInformation', 'lngStudentID', application.lngStudentID);
-      if (!student || student.strLifecycleStatus !== 'Pending Application') {
+      if (!['Pending Application', 'Returned for Correction'].includes(student.strLifecycleStatus)) {
         throw new HttpError(409, 'This record is no longer in the Pending Application lifecycle state.');
       }
 
@@ -5039,6 +5259,11 @@ const server = http.createServer(async (req, res) => {
       });
       if (reviewError) throw reviewError;
 
+      let autoPromotion = { transitioned: false };
+      if (status === 'Approved') {
+        autoPromotion = await tryAutoPromoteApplicantToUnofficiallyEnrolled(student.lngStudentID, employee);
+      }
+
       if (status === 'Rejected') {
         const name = `${student.strFirstName} ${student.strLastName}`;
         const html = `<p>Hello ${escapeHtmlText(name)},</p><p>Your ${escapeHtmlText(document.strDocType)} submission was rejected and needs to be resubmitted in the Student Portal.</p><p>Registrar remarks: ${escapeHtmlText(remarks)}</p><p>Application and enrollment status are unchanged by this document decision.</p>`;
@@ -5049,7 +5274,12 @@ const server = http.createServer(async (req, res) => {
         }
       }
       return sendJson(res, 200, {
-        message: `Document marked as ${status}${status === 'Rejected' ? ' and the student was notified by email' : ''}.`
+        message: autoPromotion.transitioned
+          ? `Document marked as Approved. All required admission documents verified — ${student.strFirstName} ${student.strLastName} (${autoPromotion.studentNo}) is now Unofficially Enrolled.`
+          : `Document marked as ${status}${status === 'Rejected' ? ' and the student was notified by email' : ''}.`,
+        autoPromoted: Boolean(autoPromotion.transitioned),
+        lifecycleStatus: autoPromotion.transitioned ? 'Unofficially Enrolled' : student.strLifecycleStatus,
+        studentNo: autoPromotion.studentNo || student.strStudentNo
       });
     }
 
