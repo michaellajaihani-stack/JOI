@@ -830,9 +830,16 @@ async function withPaymentReceiptUrls(payments) {
   }));
 }
 
+const HISTORICAL_LIFECYCLE_STATUSES = new Set(['Graduated', 'Dropped', 'Transferred']);
+
 function cleanStudent(student) {
   if (!student) return student;
   const { authUserId, strAuthEmail, ...safeStudent } = student;
+  if (HISTORICAL_LIFECYCLE_STATUSES.has(String(safeStudent.strLifecycleStatus || '').trim())) {
+    safeStudent.strRegistrationStatus = null;
+  } else if (!safeStudent.strRegistrationStatus) {
+    safeStudent.strRegistrationStatus = 'Regular';
+  }
   return safeStudent;
 }
 
@@ -3312,6 +3319,7 @@ async function createApplicant(body, req = null) {
       strGender: normalizedSex,
       strUpdatedBy: 'APPLICANT_INTAKE_PORTAL',
       strStudentType: 'Applicant',
+      strRegistrationStatus: 'Regular',
       strApplicantClassification: applicantClassification,
       intYearLevel: defaultYearLevel,
       strSemester: systemConfig.strActiveSemester,
@@ -5411,6 +5419,11 @@ const server = http.createServer(async (req, res) => {
         p_actor_id: employee.lngEmpID
       });
       if (error) throw error;
+      if (HISTORICAL_LIFECYCLE_STATUSES.has(String(status || '').trim())) {
+        await updateOne('tblStudentInformation', 'lngStudentID', Number(studentId), {
+          strRegistrationStatus: null
+        });
+      }
       return sendJson(res, 200, { message: `Student lifecycle status changed to ${status}.` });
     }
 

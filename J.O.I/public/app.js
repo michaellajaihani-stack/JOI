@@ -5308,7 +5308,12 @@
             <div class="kpi-value" style="font-size:18px;">
               <span class="badge ${statusBadgeClass}" style="font-size:13px;padding:5px 12px;">${escapeHtml(stu.strEnrollmentStatus)}</span>
             </div>
-            <div class="kpi-sub">${escapeHtml(stu.strSemester)} &bull; Year ${stu.intYearLevel}</div>
+            <div class="kpi-sub">
+              ${escapeHtml(stu.strSemester)} &bull; Year ${stu.intYearLevel}
+              ${!['Graduated', 'Dropped', 'Transferred'].includes(String(stu.strLifecycleStatus || '').trim()) ? `
+                &bull; <span class="badge ${stu.strRegistrationStatus === 'Irregular' ? 'badge-warning' : 'badge-navy'}" style="font-size:10.5px;padding:2px 7px;">${escapeHtml(stu.strRegistrationStatus === 'Irregular' ? 'Irregular' : 'Regular')}</span>
+              ` : ''}
+            </div>
           </div>
           <div class="kpi-card stu-kpi-card stu-kpi-program">
             <div class="kpi-label">Degree Program</div>
@@ -6290,9 +6295,17 @@
                     <span class="app-info-value">${escapeHtml(programLabel)}</span>
                   </div>
                   <div class="app-info-field">
-                    <span class="app-info-label">Year Level &amp; Registration Status</span>
-                    <span class="app-info-value">Year ${escapeHtml(String(stu.intYearLevel || 1))} &bull; ${escapeHtml(cleanProfileVal(stu.strRegistrationStatus, 'Regular'))} (${escapeHtml(cleanProfileVal(stu.strStudentType, 'Returning'))})</span>
+                    <span class="app-info-label">Year Level</span>
+                    <span class="app-info-value">Year ${escapeHtml(String(stu.intYearLevel || 1))} (${escapeHtml(cleanProfileVal(stu.strStudentType, 'Returning'))})</span>
                   </div>
+                  ${!['Graduated', 'Dropped', 'Transferred'].includes(String(stu.strLifecycleStatus || '').trim()) ? `
+                    <div class="app-info-field">
+                      <span class="app-info-label">Student Classification / Type</span>
+                      <span class="app-info-value">
+                        <span class="badge ${stu.strRegistrationStatus === 'Irregular' ? 'badge-warning' : 'badge-success'}">${escapeHtml(stu.strRegistrationStatus === 'Irregular' ? 'Irregular' : 'Regular')}</span>
+                      </span>
+                    </div>
+                  ` : ''}
                   <div class="app-info-field">
                     <span class="app-info-label">Active Semester &amp; Lifecycle Status</span>
                     <span class="app-info-value">${escapeHtml(cleanProfileVal(stu.strSemester, '1st Semester AY 2026-2027'))} &bull; ${escapeHtml(cleanProfileVal(stu.strLifecycleStatus, 'Unofficially Enrolled'))}</span>
@@ -6595,6 +6608,9 @@
                   <span class="csp-pill"><strong>Student ID:</strong> <code>${escapeHtml(student.strStudentNo || '—')}</code></span>
                   <span class="csp-pill"><strong>Application Ref:</strong> <code>${escapeHtml(profile.application?.strApplicationReference || '—')}</code></span>
                   <span class="csp-pill"><strong>Lifecycle Status:</strong> <span class="badge ${lifecycleCls}">${escapeHtml(student.strLifecycleStatus || '—')}</span></span>
+                  ${!['Graduated', 'Dropped', 'Transferred'].includes(String(student.strLifecycleStatus || '').trim()) ? `
+                    <span class="csp-pill"><strong>Student Classification / Type:</strong> <span class="badge ${student.strRegistrationStatus === 'Irregular' ? 'badge-warning' : 'badge-success'}">${escapeHtml(student.strRegistrationStatus === 'Irregular' ? 'Irregular' : 'Regular')}</span></span>
+                  ` : ''}
                   <span class="csp-pill"><strong>Admission:</strong> <span class="badge ${admissionCls}">${escapeHtml(admissionStatus)}</span></span>
                 </div>
               </div>
@@ -6655,6 +6671,14 @@
                   <span class="csp-label">Year Level</span>
                   <span class="csp-value">Year ${escapeHtml(student.intYearLevel || '1')}</span>
                 </div>
+                ${!['Graduated', 'Dropped', 'Transferred'].includes(String(student.strLifecycleStatus || '').trim()) ? `
+                  <div class="csp-field">
+                    <span class="csp-label">Student Classification / Type</span>
+                    <span class="csp-value">
+                      <span class="badge ${student.strRegistrationStatus === 'Irregular' ? 'badge-warning' : 'badge-success'}">${escapeHtml(student.strRegistrationStatus === 'Irregular' ? 'Irregular' : 'Regular')}</span>
+                    </span>
+                  </div>
+                ` : ''}
                 <div class="csp-field">
                   <span class="csp-label">Academic Term</span>
                   <span class="csp-value">${escapeHtml(student.strSemester || '—')}</span>
