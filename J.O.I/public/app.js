@@ -7030,7 +7030,19 @@
                     const loads = ov.subjectLoads.filter((load) => Number(load.lngStudentID) === Number(record.lngStudentID));
                     const uniqueSections = [...new Set(loads.map((load) => String(load.strSectionName || '').trim()).filter(Boolean))];
                     const studentDocs = ov.documents.filter((doc) => Number(doc.lngStudentID) === Number(record.lngStudentID));
-                    const financialState = Number(record.curOutstandingBalance || 0) <= 0 ? 'Cleared' : `Outstanding ${formatPHP(Number(record.curOutstandingBalance || 0))}`;
+                    const studentPayments = (ov.payments || []).filter((pay) => Number(pay.lngStudentID) === Number(record.lngStudentID));
+                    const verifiedPaidTotal = studentPayments.reduce((sum, pay) => {
+                      const st = String(pay.strStatus || '').trim().toLowerCase();
+                      const isVerified = st && !st.includes('pending') && !st.includes('fail') && !st.includes('reject') && !st.includes('cancel')
+                        && (st.includes('paid') || st.includes('verified') || st.includes('approved'));
+                      return isVerified ? sum + Number(pay.curAmount || 0) : sum;
+                    }, 0);
+                    const remainingBal = Number(record.curOutstandingBalance || 0);
+                    const financialState = remainingBal <= 0
+                      ? 'Cleared'
+                      : (verifiedPaidTotal > 0
+                        ? `Downpayment Verified (${formatPHP(verifiedPaidTotal)} paid • Bal: ${formatPHP(remainingBal)})`
+                        : `Outstanding ${formatPHP(remainingBal)}`);
                     const documentLabels = ['form-138', 'good-moral', 'birth-certificate'].map((category) => {
                       const latest = studentDocs.filter((doc) => doc.strDocumentCategory === category).sort((a, b) => Number(b.intSubmissionVersion || 0) - Number(a.intSubmissionVersion || 0))[0];
                       return latest?.strStatus === 'Approved' && latest.strStoragePath ? 'Approved' : (latest?.strStatus === 'Rejected' ? 'Resubmit' : (latest?.strStoragePath ? 'Pending' : 'Not Submitted'));

@@ -1269,9 +1269,18 @@ async function tryAutoPromoteApplicantToUnofficiallyEnrolled(studentId, employee
   };
 }
 
+function isVerifiedPaymentStatus(status) {
+  const s = String(status || '').trim().toLowerCase();
+  if (!s) return false;
+  if (s.includes('pending') || s.includes('fail') || s.includes('reject') || s.includes('cancel')) {
+    return false;
+  }
+  return s.includes('paid') || s.includes('verified') || s.includes('approved');
+}
+
 async function getEnrollmentRequirements(student) {
   const requiredCategories = getRequiredAdmissionDocumentCategories(student.strApplicantClassification);
-  const [documents, loads, approvedNotes, verifiedPayments] = await Promise.all([
+  const [documents, loads, approvedNotes, allPayments] = await Promise.all([
     query(
       supabase.from('tblAdmissionDocuments')
         .select('strDocumentCategory,strStatus,strStoragePath,intSubmissionVersion')
@@ -1279,9 +1288,8 @@ async function getEnrollmentRequirements(student) {
     ),
     query(
       supabase.from('tblStudentSubjectLoad')
-        .select('lngLoadID,strStatus')
+        .select('lngLoadID,strStatus,strTerm')
         .eq('lngStudentID', student.lngStudentID)
-        .eq('strTerm', student.strSemester)
     ),
     query(
       supabase.from('tblPromissoryNotes')
@@ -1291,9 +1299,8 @@ async function getEnrollmentRequirements(student) {
     ),
     query(
       supabase.from('tblPayments')
-        .select('curAmount')
+        .select('curAmount,strStatus')
         .eq('lngStudentID', student.lngStudentID)
-        .eq('strStatus', 'Paid / Verified')
     )
   ]);
   const requirements = [];
@@ -1312,30 +1319,134 @@ async function getEnrollmentRequirements(student) {
   if (hasExpiredInc) {
     requirements.push('Academic clearance: INC grade exceeded 1-year grace period (auto-expired to 5.00)');
   }
-  if (!loads.some((load) => load.strStatus !== 'Dropped')) requirements.push('Subject enlistment: no active subjects assigned');
+  const hasActiveSubjects = (loads || []).some((load) => {
+    const st = String(load.strStatus || '').trim().toLowerCase();
+    if (st === 'dropped' || st === 'cancelled' || st === 'canceled' || st === 'withdrawn') return false;
+    return !student.strSemester || !load.strTerm || load.strTerm === student.strSemester;
+  });
+  if (!hasActiveSubjects) requirements.push('Subject enlistment: no active subjects assigned');
   const totalApprovedPn = (approvedNotes || []).reduce((sum, n) => sum + Number(n.curCoveredAmount || 0), 0);
-  const totalVerifiedPaid = (verifiedPayments || []).reduce((sum, p) => sum + Number(p.curAmount || 0), 0);
+  const totalVerifiedPaid = (allPayments || [])
+    .filter((p) => isVerifiedPaymentStatus(p.strStatus))
+    .reduce((sum, p) => sum + Number(p.curAmount || 0), 0);
   if (Number(student.curOutstandingBalance || 0) > 0 && totalApprovedPn <= 0 && totalVerifiedPaid <= 0) {
-    requirements.push(`Financial clearance: ${formatPHPAmount(student.curOutstandingBalance)} outstanding`);
+    requirements.push(`Financial clearance: ${formatPHPAmount(student.curOutstandingBalance)} outstanding (at least one Finance-verified downpayment required)`);
   }
   return {
     requirements,
-    canConfirm: requirements.length === 0
+    canConfirm: requirements.length === 0,
+    totalVerifiedPaid,
+    totalApprovedPn
   };
 }
 
 async function tryAutoConfirmEnrollment(studentId, actorId = null, triggerSource = 'FINANCE_AUTO_CLEARANCE') {
   try {
-    const { data, error } = await supabase.rpc('joi_try_auto_confirm_enrollment', {
-      p_student_id: Number(studentId),
-      p_actor_id: actorId ? Number(actorId) : null,
-      p_trigger_source: triggerSource
-    });
-    if (error) {
-      console.error('[AUTO-ENROLLMENT] RPC failed:', error.message || error);
-      return { transitioned: false, error: error.message || String(error) };
+    await recalculateStudentBalance(Number(studentId));
+    const student = await one('tblStudentInformation', 'lngStudentID', Number(studentId));
+    if (!student) {
+      return {
+        transitioned: false,
+        status: null,
+        missing: ['Student record not found'],
+        triggerSource
+      };
     }
-    return data || { transitioned: false };
+    if (student.strLifecycleStatus === 'Officially Enrolled') {
+      return {
+        transitioned: false,
+        alreadyOfficiallyEnrolled: true,
+        status: 'Officially Enrolled',
+        missing: [],
+        triggerSource
+      };
+    }
+    if (student.strLifecycleStatus !== 'Unofficially Enrolled') {
+      return {
+        transitioned: false,
+        status: student.strLifecycleStatus,
+        missing: ['Student is not in Unofficially Enrolled status'],
+        triggerSource
+      };
+    }
+
+    const reqCheck = await getEnrollmentRequirements(student);
+    if (!reqCheck.canConfirm) {
+      return {
+        transitioned: false,
+        status: student.strLifecycleStatus,
+        missing: reqCheck.requirements,
+        triggerSource
+      };
+    }
+
+    const nowIso = new Date().toISOString();
+    const updatedBy = String(triggerSource || 'FINANCE_AUTO_CLEARANCE').trim() || 'FINANCE_AUTO_CLEARANCE';
+    const updated = await query(
+      supabase.from('tblStudentInformation')
+        .update({
+          strLifecycleStatus: 'Officially Enrolled',
+          strEnrollmentStatus: 'Officially Enrolled',
+          dtmLifecycleChanged: nowIso,
+          dtmLastChanged: nowIso,
+          strUpdatedBy: updatedBy
+        })
+        .eq('lngStudentID', student.lngStudentID)
+        .eq('strLifecycleStatus', 'Unofficially Enrolled')
+        .select('*')
+        .maybeSingle()
+    );
+
+    if (!updated) {
+      return {
+        transitioned: false,
+        alreadyOfficiallyEnrolled: true,
+        status: 'Officially Enrolled',
+        missing: [],
+        triggerSource
+      };
+    }
+
+    const isRegistrarConfirm = updatedBy === 'REGISTRAR_ENROLLMENT_CONFIRMATION';
+    const reasonText = isRegistrarConfirm
+      ? (reqCheck.totalVerifiedPaid > 0 && Number(student.curOutstandingBalance || 0) > 0
+        ? `Confirmed Officially Enrolled by Registrar (verified downpayment: ${formatPHPAmount(reqCheck.totalVerifiedPaid)}, remaining installment balance: ${formatPHPAmount(student.curOutstandingBalance)})`
+        : 'All enrollment requirements satisfied and confirmed by Registrar.')
+      : (reqCheck.totalVerifiedPaid > 0 && Number(student.curOutstandingBalance || 0) > 0
+        ? `Automatically tagged Officially Enrolled upon Finance verification of downpayment (${formatPHPAmount(reqCheck.totalVerifiedPaid)}; remaining balance: ${formatPHPAmount(student.curOutstandingBalance)})`
+        : 'Automatically tagged Officially Enrolled upon Finance clearance (FR-008).');
+
+    await insertOne('tblStudentLifecycleHistory', {
+      lngStudentID: student.lngStudentID,
+      strFromStatus: 'Unofficially Enrolled',
+      strToStatus: 'Officially Enrolled',
+      strReason: reasonText,
+      lngActorEmpID: actorId ? Number(actorId) : null
+    });
+
+    await insertOne('tblAuditLog', {
+      lngActorEmpID: actorId ? Number(actorId) : null,
+      strActorName: isRegistrarConfirm ? 'Registrar' : 'Finance / System',
+      strAction: isRegistrarConfirm
+        ? 'Registrar confirmed Official Enrollment'
+        : 'Automatic Official Enrollment confirmation (FR-008)',
+      strAffectedTable: 'tblStudentInformation',
+      strAffectedRecord: String(student.lngStudentID),
+      jsonPrevious: { lifecycleStatus: 'Unofficially Enrolled' },
+      jsonNew: {
+        lifecycleStatus: 'Officially Enrolled',
+        verifiedPayments: reqCheck.totalVerifiedPaid,
+        outstandingBalance: Number(student.curOutstandingBalance || 0),
+        triggerSource: updatedBy
+      }
+    });
+
+    return {
+      transitioned: true,
+      status: 'Officially Enrolled',
+      missing: [],
+      triggerSource: updatedBy
+    };
   } catch (err) {
     console.error('[AUTO-ENROLLMENT] Unexpected error:', err?.message || err);
     return { transitioned: false, error: err?.message || String(err) };
@@ -4451,12 +4562,20 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/student/submit-qr-payment' && req.method === 'POST') {
       const { studentId, amount, paymentMethod, receiptFileName, receiptDataUrl, referenceNo } = await parseBody(req);
-      const student = await requireActiveStudent(req, studentId);
+      const principal = await requirePrincipal(req);
+      if (
+        !['student', 'applicant'].includes(principal.type) ||
+        !principal.student ||
+        (studentId !== undefined && studentId !== null && String(principal.student.lngStudentID) !== String(studentId))
+      ) {
+        throw new HttpError(403, 'You can only submit payments for your own account.');
+      }
+      const student = principal.student;
+      if (!['Pending Application', 'Unofficially Enrolled', 'Officially Enrolled'].includes(student.strLifecycleStatus)) {
+        throw new HttpError(403, 'This historical student account is read-only and cannot submit new payments.');
+      }
       if (!Number.isFinite(Number(amount)) || Number(amount) <= 0) {
         throw new HttpError(400, 'Enter a valid payment amount.');
-      }
-      if (!student.ysnDeanPreRegReleased) {
-        throw new HttpError(400, 'Pre-Registration Form has not yet been released. Please await clearance before settling payment.');
       }
       if (!PAYMENT_METHODS.has(paymentMethod)) {
         throw new HttpError(400, 'Select a supported QR Ph payment method.');
@@ -5225,17 +5344,20 @@ const server = http.createServer(async (req, res) => {
       if (student.strLifecycleStatus !== 'Unofficially Enrolled') {
         throw new HttpError(409, 'Only unofficially enrolled students can be confirmed.');
       }
-      await recalculateStudentBalance(student.lngStudentID);
-      const updatedStudent = await one('tblStudentInformation', 'lngStudentID', student.lngStudentID);
-      const requirements = await getEnrollmentRequirements(updatedStudent);
-      if (!requirements.canConfirm) {
-        throw new HttpError(409, `Outstanding requirements: ${requirements.requirements.join('; ')}.`);
+      const confirmResult = await tryAutoConfirmEnrollment(
+        student.lngStudentID,
+        employee.lngEmpID,
+        'REGISTRAR_ENROLLMENT_CONFIRMATION'
+      );
+      if (confirmResult.error) {
+        throw new HttpError(500, confirmResult.error);
       }
-      const { error } = await supabase.rpc('joi_confirm_student_enrollment', {
-        p_student_id: student.lngStudentID,
-        p_actor_id: employee.lngEmpID
-      });
-      if (error) throw error;
+      if (!confirmResult.transitioned && !confirmResult.alreadyOfficiallyEnrolled) {
+        const missingList = Array.isArray(confirmResult.missing) && confirmResult.missing.length
+          ? confirmResult.missing.join('; ')
+          : 'Eligibility requirements not met';
+        throw new HttpError(409, `Outstanding requirements: ${missingList}.`);
+      }
       return sendJson(res, 200, { message: `${student.strFirstName} ${student.strLastName} is now Officially Enrolled.` });
     }
 
