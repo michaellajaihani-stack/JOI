@@ -29,8 +29,6 @@ services:
         sync: false
       - key: EMAIL_FROM
         sync: false
-      - key: EMAIL_REPLY_TO
-        sync: false
       - key: SKIP_STARTUP_SEEDS
         value: "true"
       - key: ENABLE_BACKGROUND_JOBS

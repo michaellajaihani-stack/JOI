@@ -1195,6 +1195,7 @@
     const searchParams = new URLSearchParams(window.location.search || '');
 
     const verifiedFlag = searchParams.get('verified');
+    const portalTarget = String(searchParams.get('portal') || '').trim().toLowerCase();
     const verifiedStudentNo = String(searchParams.get('studentNo') || '').trim();
     if (verifiedFlag === '1') {
       try {
@@ -1210,6 +1211,18 @@
           ? `Your email address has been verified and updated on your account! Sign in below using your Student ID (${verifiedStudentNo}) or your chosen Username.`
           : 'Your email address has been verified and updated on your account! Sign in below using your Student ID or Username.'
       };
+      render();
+      return true;
+    }
+
+    if (portalTarget === 'student') {
+      try {
+        window.history.replaceState(null, '', window.location.pathname);
+      } catch (_) {}
+      state.view = 'students-auth';
+      if (verifiedStudentNo) {
+        state.authInput.identifier = verifiedStudentNo;
+      }
       render();
       return true;
     }
@@ -6607,7 +6620,10 @@
                 </div>
                 <div class="csp-field">
                   <span class="csp-label">Email Address</span>
-                  <span class="csp-value csp-break">${escapeHtml(student['hypE-mailAddress'] || '—')}</span>
+                  <span class="csp-value csp-break">
+                    ${escapeHtml(student['hypE-mailAddress'] || '—')}
+                    ${profile.application ? `<span class="badge ${profile.application.emailVerified ? 'badge-success' : 'badge-warning'}" style="margin-left:6px;font-size:11px;">${profile.application.emailVerified ? 'Email Verified' : 'Unverified'}</span>` : ''}
+                  </span>
                 </div>
                 <div class="csp-field">
                   <span class="csp-label">Mobile Telephone</span>
@@ -8552,7 +8568,7 @@
               </div>
             </div>
             ${!modal.emailSent && modal.emailError ? `<p class="submission-modal-warning">Email delivery notice: ${escapeHtml(modal.emailError)}</p>` : ''}
-            ${modal.localVerifyUrl && modal.emailDeliveryProvider !== 'smtp' && modal.emailDeliveryProvider !== 'resend' ? `<p class="submission-modal-note" style="font-size:12px;margin-top:6px;">Tip: To deliver verification emails directly to any Gmail/external inbox without Supabase's 2/hr free-tier limit, set <code>SMTP_HOST</code>, <code>SMTP_USER</code>, and <code>SMTP_PASS</code> (Gmail App Password) in <code>J.O.I/.env</code>.</p>` : ''}
+            ${modal.localVerifyUrl && modal.emailDeliveryProvider !== 'smtp' && modal.emailDeliveryProvider !== 'resend' ? `<p class="submission-modal-note" style="font-size:12px;margin-top:6px;">Tip: To deliver verification emails directly to any inbox, configure <code>RESEND_API_KEY</code> and <code>EMAIL_FROM</code> (or SMTP credentials) in your environment variables.</p>` : ''}
             ${modal.uploadErrors && modal.uploadErrors.length ? `<p class="submission-modal-warning">Some documents could not be uploaded automatically (${escapeHtml(modal.uploadErrors.join(' '))}). Sign in to retry.</p>` : ''}
           </div>
           <footer class="submission-modal-footer">
