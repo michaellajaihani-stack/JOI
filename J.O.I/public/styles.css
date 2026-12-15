@@ -1246,20 +1246,28 @@ body {
 .submission-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 1200;
+  z-index: 1500;
   background: rgba(5, 25, 56, 0.72);
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
-  padding: 20px;
+  padding: 24px 16px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .submission-modal-box {
   width: 100%;
   max-width: 540px;
+  max-height: calc(100vh - 48px);
+  max-height: calc(100dvh - 48px);
+  margin: auto 0;
   background: #ffffff;
   border-radius: 14px;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   box-shadow: 0 24px 56px rgba(5, 25, 56, 0.35);
   border: 1px solid #cbd5e1;
 }
@@ -1713,11 +1721,28 @@ body {
     padding: 8px;
   }
 
+  .submission-modal-backdrop {
+    align-items: flex-start;
+    padding: 16px 12px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
   .modal-box {
     max-height: calc(100vh - 16px);
     max-height: calc(100dvh - 16px);
     padding: 16px;
     overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .submission-modal-box {
+    max-height: calc(100vh - 32px);
+    max-height: calc(100dvh - 32px);
+    margin: auto 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
   }
 
   .receipt-preview-box {
