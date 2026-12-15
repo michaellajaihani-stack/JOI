@@ -28,7 +28,9 @@ services:
       - key: RESEND_API_KEY
         sync: false
       - key: EMAIL_FROM
-        value: "Jewel of Intellect Academy <admissions@joiacademy.edu.ph>"
+        sync: false
+      - key: EMAIL_REPLY_TO
+        sync: false
       - key: SKIP_STARTUP_SEEDS
         value: "true"
       - key: ENABLE_BACKGROUND_JOBS

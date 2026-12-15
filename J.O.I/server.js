@@ -15,7 +15,9 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
-const SITE_URL = process.env.SITE_URL || `http://localhost:${PORT}`;
+const SITE_URL = String(
+  process.env.SITE_URL || process.env.RENDER_EXTERNAL_URL || `http://localhost:${PORT}`
+).trim().replace(/\/+$/, '');
 const ALLOWED_ORIGINS = new Set(
   [
     SITE_URL,
@@ -348,24 +350,35 @@ function escapeHtmlText(value) {
 }
 
 function hasSmtpConfig() {
-  return Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
+  return Boolean(
+    String(process.env.SMTP_HOST || '').trim()
+    && String(process.env.SMTP_USER || '').trim()
+    && String(process.env.SMTP_PASS || '').trim()
+  );
 }
 
 function hasResendConfig() {
-  return Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
+  return Boolean(String(process.env.RESEND_API_KEY || '').trim());
+}
+
+function getResendFromAddress() {
+  const configured = String(process.env.EMAIL_FROM || '').trim();
+  return configured || 'Jewel of Intellect Academy <onboarding@resend.dev>';
 }
 
 function isEmailConfigured() {
-  return hasSmtpConfig() || hasResendConfig();
+  return hasResendConfig() || hasSmtpConfig();
 }
 
 function getRequestBaseUrl(req) {
   const rawHost = req?.headers?.['x-forwarded-host'] || req?.headers?.host;
-  const host = rawHost ? String(rawHost).split(',')[0].trim() : '';
+  const host = rawHost ? String(rawHost).split(',')[0].trim().replace(/\/+$/, '') : '';
   if (host) {
-    const protoHeader = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
-    const proto = protoHeader || (/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host) ? 'http' : 'https');
-    return `${proto}://${host}`;
+    const protoHeader = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+    const proto = (protoHeader === 'http' || protoHeader === 'https')
+      ? protoHeader
+      : (/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host) ? 'http' : 'https');
+    return `${proto}://${host}`.replace(/\/+$/, '');
   }
   return SITE_URL.replace(/\/+$/, '');
 }
@@ -490,14 +503,81 @@ function verifyEmailVerificationToken(token) {
 }
 
 function sendEmailConfigHint() {
-  return 'Set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, and SMTP_FROM (or EMAIL_FROM) in .env.';
+  return 'Set RESEND_API_KEY and EMAIL_FROM (or SMTP_HOST, SMTP_USER, and SMTP_PASS) in your environment.';
 }
 
 async function sendEmail(to, subject, html, text = '') {
+  const recipientList = (Array.isArray(to) ? to : [to])
+    .map((addr) => String(addr || '').trim())
+    .filter(Boolean);
+  if (recipientList.length === 0) {
+    throw new HttpError(400, 'A valid recipient email address is required.');
+  }
+  const replyTo = String(process.env.EMAIL_REPLY_TO || '').trim() || undefined;
+  let resendFailure = null;
+
+  if (hasResendConfig()) {
+    const apiKey = String(process.env.RESEND_API_KEY || '').trim();
+    const sendViaResend = async (fromAddress) => {
+      const payload = {
+        from: fromAddress,
+        to: recipientList,
+        subject,
+        html
+      };
+      if (replyTo) payload.reply_to = replyTo;
+      if (text) payload.text = text;
+      const response = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        signal: AbortSignal.timeout(10000),
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(payload)
+      });
+      const detail = await response.text().catch(() => '');
+      return { ok: response.ok, status: response.status, detail };
+    };
+
+    const primaryFrom = getResendFromAddress();
+    let usedFrom = primaryFrom;
+    try {
+      let attempt = await sendViaResend(primaryFrom);
+      if (!attempt.ok && /domain is not verified|verify a domain/i.test(attempt.detail) && !primaryFrom.includes('onboarding@resend.dev')) {
+        usedFrom = 'Jewel of Intellect Academy <onboarding@resend.dev>';
+        console.warn(`[EMAIL] Resend rejected unverified sender "${primaryFrom}"; retrying with "${usedFrom}"`);
+        attempt = await sendViaResend(usedFrom);
+      }
+      if (attempt.ok) {
+        let resendId = '';
+        try {
+          resendId = JSON.parse(attempt.detail)?.id || '';
+        } catch (_) {}
+        console.log(`[EMAIL] Delivered "${subject}" to ${recipientList.join(', ')} via Resend (from: ${usedFrom}${resendId ? `, id: ${resendId}` : ''})`);
+        return { provider: 'resend', id: resendId, from: usedFrom };
+      }
+      let parsedMsg = '';
+      try {
+        parsedMsg = JSON.parse(attempt.detail)?.message || '';
+      } catch (_) {}
+      resendFailure = parsedMsg || `Resend returned HTTP ${attempt.status}.`;
+      console.error(`[EMAIL] Resend delivery failed for "${subject}" to ${recipientList.join(', ')}: ${attempt.status} ${parsedMsg || attempt.detail}`);
+    } catch (err) {
+      resendFailure = err.message || 'Resend request failed.';
+      console.error(`[EMAIL] Resend request error for "${subject}" to ${recipientList.join(', ')}:`, resendFailure);
+    }
+
+    if (!hasSmtpConfig()) {
+      throw new HttpError(502, resendFailure || 'The configured email provider could not deliver the notification.');
+    }
+    console.warn('[EMAIL] Falling back to configured SMTP transport after Resend error.');
+  }
+
   if (hasSmtpConfig()) {
     const port = Number(process.env.SMTP_PORT || 587);
     const secure = String(process.env.SMTP_SECURE || '').toLowerCase() === 'true' || port === 465;
-    const from = process.env.SMTP_FROM || process.env.EMAIL_FROM || process.env.SMTP_USER;
+    const from = String(process.env.SMTP_FROM || process.env.EMAIL_FROM || process.env.SMTP_USER).trim();
     const transporter = nodemailer.createTransport({
       host: process.env.SMTP_HOST,
       port,
@@ -513,61 +593,21 @@ async function sendEmail(to, subject, html, text = '') {
     try {
       const info = await transporter.sendMail({
         from,
-        to,
-        replyTo: process.env.EMAIL_REPLY_TO || undefined,
+        to: recipientList.join(', '),
+        replyTo,
         subject,
         html,
         text: text || undefined
       });
-      console.log(`[EMAIL] Delivered "${subject}" to ${to} via SMTP (${process.env.SMTP_HOST}:${port}, messageId: ${info.messageId})`);
-      return info;
+      console.log(`[EMAIL] Delivered "${subject}" to ${recipientList.join(', ')} via SMTP (${process.env.SMTP_HOST}:${port}, messageId: ${info.messageId})`);
+      return { provider: 'smtp', messageId: info.messageId, from };
     } catch (err) {
-      console.error(`[EMAIL] SMTP delivery failed for "${subject}" to ${to}:`, err.message || err);
-      throw new HttpError(502, `SMTP email delivery failed: ${err.message || 'Check SMTP credentials in .env.'}`);
+      console.error(`[EMAIL] SMTP delivery failed for "${subject}" to ${recipientList.join(', ')}:`, err.message || err);
+      throw new HttpError(502, resendFailure ? `Email delivery failed (Resend: ${resendFailure}; SMTP: ${err.message || 'SMTP error'})` : `SMTP email delivery failed: ${err.message || 'Check SMTP credentials.'}`);
     }
   }
 
-  if (hasResendConfig()) {
-    const sendViaResend = async (fromAddress) => {
-      const response = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        signal: AbortSignal.timeout(6000),
-        headers: {
-          Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          from: fromAddress,
-          to: [to],
-          reply_to: process.env.EMAIL_REPLY_TO || undefined,
-          subject,
-          html,
-          text: text || undefined
-        })
-      });
-      const detail = await response.text().catch(() => '');
-      return { ok: response.ok, status: response.status, detail };
-    };
-
-    const primaryFrom = process.env.SMTP_FROM || process.env.EMAIL_FROM || 'Jewel of Intellect Academy <onboarding@resend.dev>';
-    let attempt = await sendViaResend(primaryFrom);
-    if (!attempt.ok && /domain is not verified|verify a domain/i.test(attempt.detail) && !primaryFrom.includes('onboarding@resend.dev')) {
-      console.warn(`[EMAIL] Resend rejected unverified sender "${primaryFrom}"; retrying with onboarding@resend.dev`);
-      attempt = await sendViaResend('Jewel of Intellect Academy <onboarding@resend.dev>');
-    }
-    if (!attempt.ok) {
-      let parsedMsg = '';
-      try {
-        parsedMsg = JSON.parse(attempt.detail)?.message || '';
-      } catch (_) {}
-      console.error(`[EMAIL] Resend delivery failed for "${subject}" to ${to}: ${attempt.status} ${attempt.detail}`);
-      throw new HttpError(502, parsedMsg || 'The configured email provider could not deliver the notification.');
-    }
-    console.log(`[EMAIL] Delivered "${subject}" to ${to} via Resend`);
-    return;
-  }
-
-  console.error(`[EMAIL] Real SMTP email delivery is not configured for ${to}. ${sendEmailConfigHint()}`);
+  console.error(`[EMAIL] Outbound email delivery is not configured for ${recipientList.join(', ')}. ${sendEmailConfigHint()}`);
   throw new HttpError(503, `Email delivery is not configured. ${sendEmailConfigHint()}`);
 }
 
@@ -648,8 +688,8 @@ async function sendApplicantVerificationEmail({ req, student, application, cours
   ].join('\n');
 
   if (isEmailConfigured()) {
-    await sendEmail(recipient, subject, html, text);
-    return { sent: true, provider: hasSmtpConfig() ? 'smtp' : 'resend', verifyUrl };
+    const sendResult = await sendEmail(recipient, subject, html, text);
+    return { sent: true, provider: sendResult?.provider || (hasResendConfig() ? 'resend' : 'smtp'), verifyUrl };
   }
 
   const { error: resendErr } = await authClient.auth.resend({
@@ -1029,7 +1069,7 @@ async function checkAllRequiredAdmissionDocumentsApproved(studentId, applicantCl
   };
 }
 
-async function tryAutoPromoteApplicantToUnofficiallyEnrolled(studentId, employee) {
+async function tryAutoPromoteApplicantToUnofficiallyEnrolled(studentId, employee, req = null) {
   const student = await one('tblStudentInformation', 'lngStudentID', Number(studentId));
   if (!student) {
     return { transitioned: false, reason: 'Student record not found.' };
@@ -1181,11 +1221,16 @@ async function tryAutoPromoteApplicantToUnofficiallyEnrolled(studentId, employee
   });
 
   if (recipient && isEmailConfigured()) {
+    const portalUrl = getRequestBaseUrl(req);
+    const fullName = `${student.strFirstName} ${student.strLastName}`.trim();
     const html = provisionedNewAuth && generatedTempPassword
-      ? `<p>Hello ${escapeHtmlText(`${student.strFirstName} ${student.strLastName}`)},</p><p>All of your required admission documents have been verified and approved by the Registrar. Your Student ID is <strong>${escapeHtmlText(officialStudentNo)}</strong> and your status is now <strong>Unofficially Enrolled</strong>.</p><p>Your temporary password is <strong>${escapeHtmlText(generatedTempPassword)}</strong>. Sign in through Student Access using your Student ID to complete Pre-Registration and Finance clearance.</p>`
-      : `<p>Hello ${escapeHtmlText(`${student.strFirstName} ${student.strLastName}`)},</p><p>All of your required admission documents have been verified and approved by the Registrar. Your application is now <strong>Approved</strong> and your lifecycle status is <strong>Unofficially Enrolled</strong>.</p><p>Sign in through Student Access using your Student ID (<strong>${escapeHtmlText(officialStudentNo)}</strong>) to proceed with Pre-Registration and Finance clearance.</p>`;
+      ? `<div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;color:#0f172a;line-height:1.6;"><p>Hello <strong>${escapeHtmlText(fullName)}</strong>,</p><p>All of your required admission documents have been verified and approved by the Registrar. Your Student ID is <strong>${escapeHtmlText(officialStudentNo)}</strong> and your status is now <strong>Unofficially Enrolled</strong>.</p><p>Your temporary password is <strong>${escapeHtmlText(generatedTempPassword)}</strong>. Sign in through Student Access using your Student ID to complete Pre-Registration and Finance clearance.</p><p style="margin:20px 0;"><a href="${escapeHtmlText(portalUrl)}" style="display:inline-block;background:#061c3d;color:#ffffff;text-decoration:none;font-weight:700;padding:12px 24px;border-radius:6px;">Open Student Portal</a></p><p style="font-size:12.5px;color:#475569;">Portal link: <a href="${escapeHtmlText(portalUrl)}" style="color:#1e3a8a;">${escapeHtmlText(portalUrl)}</a></p></div>`
+      : `<div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;color:#0f172a;line-height:1.6;"><p>Hello <strong>${escapeHtmlText(fullName)}</strong>,</p><p>All of your required admission documents have been verified and approved by the Registrar. Your application is now <strong>Approved</strong> and your lifecycle status is <strong>Unofficially Enrolled</strong>.</p><p>Sign in through Student Access using your Student ID (<strong>${escapeHtmlText(officialStudentNo)}</strong>) to proceed with Pre-Registration and Finance clearance.</p><p style="margin:20px 0;"><a href="${escapeHtmlText(portalUrl)}" style="display:inline-block;background:#061c3d;color:#ffffff;text-decoration:none;font-weight:700;padding:12px 24px;border-radius:6px;">Open Student Portal</a></p><p style="font-size:12.5px;color:#475569;">Portal link: <a href="${escapeHtmlText(portalUrl)}" style="color:#1e3a8a;">${escapeHtmlText(portalUrl)}</a></p></div>`;
+    const text = provisionedNewAuth && generatedTempPassword
+      ? `Hello ${fullName},\n\nAll of your required admission documents have been verified and approved by the Registrar. Your Student ID is ${officialStudentNo} and your status is now Unofficially Enrolled.\nTemporary Password: ${generatedTempPassword}\n\nOpen Student Portal: ${portalUrl}`
+      : `Hello ${fullName},\n\nAll of your required admission documents have been verified and approved by the Registrar. Your application is now Approved and your lifecycle status is Unofficially Enrolled.\nStudent ID: ${officialStudentNo}\n\nOpen Student Portal: ${portalUrl}`;
     try {
-      await sendEmail(recipient, 'JOI Academy — Admission Documents Approved (Unofficially Enrolled)', html);
+      await sendEmail(recipient, 'JOI Academy — Admission Documents Approved (Unofficially Enrolled)', html, text);
     } catch (emailErr) {
       console.error('[AUTO-PROMOTION] Notification email failed (non-blocking):', emailErr?.message || emailErr);
     }
@@ -3450,7 +3495,7 @@ const server = http.createServer(async (req, res) => {
           });
           emailSent = true;
           emailError = null;
-          emailDeliveryProvider = emailRes?.provider || (hasSmtpConfig() ? 'smtp' : 'resend');
+          emailDeliveryProvider = emailRes?.provider || (hasResendConfig() ? 'resend' : 'smtp');
           if (emailRes?.verifyUrl) verifyUrl = emailRes.verifyUrl;
         } catch (err) {
           emailError = err.message || 'Could not send verification email.';
@@ -5095,8 +5140,11 @@ const server = http.createServer(async (req, res) => {
             });
           }
 
-          const html = `<p>Hello ${escapeHtmlText(`${student.strFirstName} ${student.strLastName}`)},</p><p>Your application has been approved. Your Student ID is <strong>${escapeHtmlText(officialStudentNo)}</strong>.</p><p>Your temporary password is <strong>${escapeHtmlText(initialPassword)}</strong>. Sign in through Student Access using your Student ID and this password. You will be required to set a new password before accessing the Student Portal.</p><p>Your account is Unofficially Enrolled. Submit your admission documents and complete enrollment requirements in the Student Portal.</p>`;
-          await sendEmail(recipient, 'JOI Academy admission approval and student credentials', html);
+          const portalUrl = getRequestBaseUrl(req);
+          const fullName = `${student.strFirstName} ${student.strLastName}`.trim();
+          const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;color:#0f172a;line-height:1.6;"><p>Hello <strong>${escapeHtmlText(fullName)}</strong>,</p><p>Your application has been approved. Your Student ID is <strong>${escapeHtmlText(officialStudentNo)}</strong>.</p><p>Your temporary password is <strong>${escapeHtmlText(initialPassword)}</strong>. Sign in through Student Access using your Student ID and this password. You will be required to set a new password before accessing the Student Portal.</p><p>Your account is Unofficially Enrolled. Submit your admission documents and complete enrollment requirements in the Student Portal.</p><p style="margin:20px 0;"><a href="${escapeHtmlText(portalUrl)}" style="display:inline-block;background:#061c3d;color:#ffffff;text-decoration:none;font-weight:700;padding:12px 24px;border-radius:6px;">Sign In to Student Portal</a></p><p style="font-size:12.5px;color:#475569;">Portal link: <a href="${escapeHtmlText(portalUrl)}" style="color:#1e3a8a;">${escapeHtmlText(portalUrl)}</a></p></div>`;
+          const text = `Hello ${fullName},\n\nYour application has been approved. Your Student ID is ${officialStudentNo}.\nTemporary Password: ${initialPassword}\n\nSign in through Student Access at: ${portalUrl}`;
+          await sendEmail(recipient, 'JOI Academy admission approval and student credentials', html, text);
         } catch (error) {
           if (finalized) {
             const { error: rollbackError } = await supabase.rpc('joi_rollback_admission_provisioning', {
@@ -5261,14 +5309,16 @@ const server = http.createServer(async (req, res) => {
 
       let autoPromotion = { transitioned: false };
       if (status === 'Approved') {
-        autoPromotion = await tryAutoPromoteApplicantToUnofficiallyEnrolled(student.lngStudentID, employee);
+        autoPromotion = await tryAutoPromoteApplicantToUnofficiallyEnrolled(student.lngStudentID, employee, req);
       }
 
       if (status === 'Rejected') {
-        const name = `${student.strFirstName} ${student.strLastName}`;
-        const html = `<p>Hello ${escapeHtmlText(name)},</p><p>Your ${escapeHtmlText(document.strDocType)} submission was rejected and needs to be resubmitted in the Student Portal.</p><p>Registrar remarks: ${escapeHtmlText(remarks)}</p><p>Application and enrollment status are unchanged by this document decision.</p>`;
+        const portalUrl = getRequestBaseUrl(req);
+        const name = `${student.strFirstName} ${student.strLastName}`.trim();
+        const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;color:#0f172a;line-height:1.6;"><p>Hello <strong>${escapeHtmlText(name)}</strong>,</p><p>Your ${escapeHtmlText(document.strDocType)} submission was rejected and needs to be resubmitted in the Student Portal.</p><p>Registrar remarks: ${escapeHtmlText(remarks)}</p><p>Application and enrollment status are unchanged by this document decision.</p><p style="margin:20px 0;"><a href="${escapeHtmlText(portalUrl)}" style="display:inline-block;background:#061c3d;color:#ffffff;text-decoration:none;font-weight:700;padding:12px 24px;border-radius:6px;">Open Student Portal</a></p><p style="font-size:12.5px;color:#475569;">Portal link: <a href="${escapeHtmlText(portalUrl)}" style="color:#1e3a8a;">${escapeHtmlText(portalUrl)}</a></p></div>`;
+        const text = `Hello ${name},\n\nYour ${document.strDocType} submission was rejected and needs to be resubmitted in the Student Portal.\nRegistrar remarks: ${remarks}\n\nOpen Student Portal: ${portalUrl}`;
         try {
-          await sendEmail(student['hypE-mailAddress'], 'JOI Academy document resubmission required', html);
+          await sendEmail(student['hypE-mailAddress'], 'JOI Academy document resubmission required', html, text);
         } catch (emailError) {
           throw new HttpError(emailError.status || 502, `Document status was saved, but the rejection email could not be delivered: ${emailError.message}`);
         }
@@ -6809,7 +6859,11 @@ const QR_RECONCILE_INTERVAL_MS = 5 * 60 * 1000;
 server.listen(PORT, HOST, () => {
   console.log(`J.O.I Academy Supabase API running at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
   if (!isEmailConfigured()) {
-    console.warn('[EMAIL] Outbound SMTP is not configured yet. Set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, and SMTP_FROM in .env to deliver real emails.');
+    console.warn(`[EMAIL] Outbound email is not configured yet. ${sendEmailConfigHint()}`);
+  } else if (hasResendConfig()) {
+    console.log(`[EMAIL] Resend email provider active (from: ${getResendFromAddress()}${hasSmtpConfig() ? '; SMTP fallback configured' : ''}).`);
+  } else {
+    console.log(`[EMAIL] SMTP email provider active (${process.env.SMTP_HOST}:${process.env.SMTP_PORT || 587}).`);
   }
   if (!SKIP_STARTUP_SEEDS) {
     migrateStudentNumbersToYYYYXXXX().catch((err) => {
