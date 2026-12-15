@@ -5316,8 +5316,18 @@
             </div>
           </div>
           <div class="kpi-card stu-kpi-card stu-kpi-program">
-            <div class="kpi-label">Degree Program</div>
-            <div class="kpi-value" style="font-size:19px;">${escapeHtml(stu.strCourseCode || 'BSCOE')}</div>
+            <div class="kpi-label">Degree Program &amp; Year Level &amp; Status</div>
+            ${(() => {
+              const isHistorical = ['Graduated', 'Dropped', 'Transferred'].includes(String(stu.strLifecycleStatus || '').trim());
+              const clsLabel = stu.strRegistrationStatus === 'Irregular' ? 'Irregular' : 'Regular';
+              const clsBadge = stu.strRegistrationStatus === 'Irregular' ? 'badge-warning' : 'badge-success';
+              return `
+                <div class="kpi-value" style="font-size:17px;line-height:1.3;display:flex;align-items:center;flex-wrap:wrap;gap:6px;">
+                  <span>${escapeHtml(stu.strCourseCode || 'BSCOE')} &mdash; Year ${escapeHtml(stu.intYearLevel || '1')}</span>
+                  ${!isHistorical ? `<span style="color:#94a3b8;font-weight:600;">&bull;</span><span class="badge ${clsBadge}" style="font-size:11.5px;padding:3px 9px;">${escapeHtml(clsLabel)}</span>` : ''}
+                </div>
+              `;
+            })()}
             <div class="kpi-sub">${escapeHtml(stu.strCourseDescription || 'BS Computer Engineering')}</div>
           </div>
           <div class="kpi-card stu-kpi-card stu-kpi-units">
@@ -5360,7 +5370,7 @@
               <div class="mcl-summary-bar">
                 <span class="mcl-stat-pill mcl-stat-total">${escapeHtml(subjectCountLabel)}</span>
                 <span class="mcl-stat-pill mcl-stat-male">Total Units: ${totalUnits} / 24</span>
-                <span class="mcl-stat-pill dw-stat-students">Year Level: Year ${escapeHtml(stu.intYearLevel || '—')}</span>
+                <span class="mcl-stat-pill dw-stat-students">Year Level: Year ${escapeHtml(stu.intYearLevel || '—')}${!['Graduated', 'Dropped', 'Transferred'].includes(String(stu.strLifecycleStatus || '').trim()) ? ` &bull; ${escapeHtml(stu.strRegistrationStatus === 'Irregular' ? 'Irregular' : 'Regular')}` : ''}</span>
               </div>
 
               <div class="data-table-wrap">
