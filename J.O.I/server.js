@@ -2094,8 +2094,21 @@ async function getStaffOverview(employee) {
   };
 
   if (role === 'REGISTRAR') {
-    overview.employees = employeeRows.map(cleanEmployee);
-    overview.systemConfig = systemConfig;
+    // Least-privilege: Registrar only receives active teaching faculty directory fields
+    // needed for college/section assignments — never ADMIN/FINANCE/REGISTRAR roles, emails, or account permissions.
+    overview.employees = employeeRows
+      .filter((emp) => isTeachingFacultyAccount(emp))
+      .map((emp) => ({
+        lngEmpID: emp.lngEmpID,
+        strEmpName: emp.strEmpName,
+        strEmpCode: emp.strEmpCode,
+        strAccess: 'FACULTY',
+        strDepartment: emp.strDepartment,
+        lngCollegeID: emp.lngCollegeID
+      }));
+    overview.systemConfig = systemConfig
+      ? { intPreRegistrationValidityDays: Number(systemConfig.intPreRegistrationValidityDays || 7) }
+      : null;
   }
 
   if (role === 'ADMIN') {
@@ -2128,11 +2141,37 @@ async function getStaffOverview(employee) {
 }
 
 function overviewForStaffRole(overview, employee) {
-  // Defense-in-depth wrapper; getStaffOverview already performs least-privilege queries.
+  // Strict defense-in-depth sanitizer ensuring System Administrator-only data
+  // (user roles/permissions, job positions, database backups, full system config)
+  // can never leak into non-ADMIN staff responses.
   if (!VALID_STAFF_ROLES.includes(employee.strAccess)) {
     throw new HttpError(403, 'Unrecognized staff access role.');
   }
-  return overview;
+  if (employee.strAccess === 'ADMIN') {
+    return overview;
+  }
+  const sanitized = { ...overview };
+  delete sanitized.backups;
+  delete sanitized.positions;
+  if (employee.strAccess === 'REGISTRAR') {
+    sanitized.employees = (Array.isArray(sanitized.employees) ? sanitized.employees : [])
+      .filter((emp) => isTeachingFacultyAccount(emp))
+      .map((emp) => ({
+        lngEmpID: emp.lngEmpID,
+        strEmpName: emp.strEmpName,
+        strEmpCode: emp.strEmpCode,
+        strAccess: 'FACULTY',
+        strDepartment: emp.strDepartment,
+        lngCollegeID: emp.lngCollegeID
+      }));
+    sanitized.systemConfig = sanitized.systemConfig
+      ? { intPreRegistrationValidityDays: Number(sanitized.systemConfig.intPreRegistrationValidityDays || 7) }
+      : null;
+  } else {
+    delete sanitized.employees;
+    delete sanitized.systemConfig;
+  }
+  return sanitized;
 }
 
 async function getPrincipal(req) {
@@ -6397,6 +6436,13 @@ const server = http.createServer(async (req, res) => {
         lngActorEmpID: registrar.lngEmpID
       });
       return sendJson(res, 200, { message: action === 'publish' ? 'Grade published to the Student Portal.' : 'Grade returned for correction.' });
+    }
+
+    if (pathname.startsWith('/api/admin/')) {
+      // Defense-in-depth route prefix guard: every /api/admin/* endpoint
+      // (user roles, account permissions, system config, database backups)
+      // is strictly restricted to the System Administrator role.
+      await requireRole(req, ['ADMIN']);
     }
 
     if (pathname === '/api/admin/employee' && req.method === 'POST') {

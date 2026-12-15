@@ -7912,9 +7912,9 @@
           </div>
         </div>
       `;
-    } else if (state.staffTab === 'registrar-colleges' || state.staffTab === 'admin-colleges') {
+    } else if ((state.staffTab === 'registrar-colleges' && u.role === 'REGISTRAR') || (state.staffTab === 'admin-colleges' && u.role === 'ADMIN')) {
       content = renderRegistrarFacultyTransfersPanel(ov);
-    } else if (state.staffTab === 'admin-dashboard') {
+    } else if (state.staffTab === 'admin-dashboard' && u.role === 'ADMIN') {
       const cfg = ov.systemConfig || {
         strActiveSemester: '1st Semester AY 2026-2027',
         curDefaultPerUnitFee: 1850,
@@ -8228,7 +8228,7 @@
           </div>
         </div>
       `;
-    } else if (state.staffTab === 'admin-database') {
+    } else if (state.staffTab === 'admin-database' && u.role === 'ADMIN') {
       const tableMap = {
         tblEmployees: ov.employees,
         tblStudentInformation: ov.students,
@@ -9005,6 +9005,10 @@
       showToast('Session extended. You remain signed in.', 'success');
     },
     async runAdminBackupSnapshot() {
+      if (state.currentUser?.role !== 'ADMIN') {
+        showToast('Only the System Administrator can run database backup operations.', 'error');
+        return;
+      }
       try {
         const res = await apiFetch('/api/admin/backup', { method: 'POST' });
         showToast(res.message || 'Database backup snapshot created.', 'success');
@@ -10166,6 +10170,7 @@
       render();
     },
     selectAdminTable(tName) {
+      if (state.currentUser?.role !== 'ADMIN') return;
       state.adminSelectedTable = tName;
       render();
     },
@@ -10678,6 +10683,10 @@
       }
     },
     async adminSaveSystemConfig() {
+      if (state.currentUser?.role !== 'ADMIN') {
+        showToast('Only the System Administrator can modify system configuration.', 'error');
+        return;
+      }
       try {
         const activeSemester = document.getElementById('cfg-semester').value;
         const defaultPerUnitFee = document.getElementById('cfg-unit-fee').value;
@@ -10701,6 +10710,10 @@
       }
     },
     async adminCreateEmployee() {
+      if (state.currentUser?.role !== 'ADMIN') {
+        showToast('Only the System Administrator can create staff accounts and assign roles.', 'error');
+        return;
+      }
       try {
         const empCode = document.getElementById('adm-emp-code').value;
         const empName = document.getElementById('adm-emp-name').value;
@@ -10721,6 +10734,10 @@
       }
     },
     async adminUpdateEmployee(empId) {
+      if (state.currentUser?.role !== 'ADMIN') {
+        showToast('Only the System Administrator can manage user roles and account permissions.', 'error');
+        return;
+      }
       try {
         const empCode = document.getElementById(`adm-code-${empId}`).value;
         const accessRole = document.getElementById(`adm-role-${empId}`).value;
@@ -10745,6 +10762,10 @@
       }
     },
     async adminResetPassword(accountType, accountId) {
+      if (state.currentUser?.role !== 'ADMIN') {
+        showToast('Only the System Administrator can reset user account passwords.', 'error');
+        return;
+      }
       const newPassword = window.prompt('Enter new password (minimum 8 characters):');
       if (!newPassword) return;
       try {
